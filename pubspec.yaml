@@ -1,5 +1,5 @@
 name: startup_app
-description: "A new Flutter project."
+description: "Local-first business management for Indian wholesalers and distributors."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -31,9 +31,26 @@ dependencies:
   flutter:
     sdk: flutter
 
+  archive: ^4.5.2
+  crypto: ^3.0.6
+  encrypt: ^5.0.3
+  ffi: ^2.2.0
+  flutter_secure_storage: ^9.2.4
+  path_provider: ^2.1.5
+  pointycastle: ^3.9.1
+
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
+  pdf: ^3.13.1
+  printing: ^5.15.1
+  file_selector: ^1.1.0
+  excel_plus: ^2.29.0
+  xml: ^7.1.0
+  qr: ^3.0.2
+  image: ^4.5.4
+  zxing2: ^0.2.4
+  flutter_riverpod: 3.4.3
 
 dev_dependencies:
   flutter_test:
