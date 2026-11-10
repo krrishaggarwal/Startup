@@ -17,6 +17,44 @@ To create a Windows build:
 flutter build windows --release
 ```
 
+## Codex Cloud development (Linux)
+
+Run the pinned bootstrap from the repository checkout:
+
+```bash
+bash tool/setup_codex_cloud.sh
+source /workspace/work/flutter-env.sh
+flutter analyze
+flutter test
+```
+
+The idempotent script installs Flutter **3.47.7** with bundled Dart **3.13.5**,
+verifies the downloaded archive's pinned SHA-256, validates reused SDK versions,
+and runs `flutter pub get` using the existing lockfile. SDK and writable analyzer,
+Pub, Dart, and XDG caches live outside the repository under `/workspace/work`.
+Override this location with an absolute, writable `CODEX_FLUTTER_ROOT`; then source
+`$CODEX_FLUTTER_ROOT/flutter-env.sh` instead. Linux x86_64, Bash, curl, Git,
+Python 3, unzip, tar, xz, and sha256sum are required. Keep the cloud runtime's
+proxy and CA trust settings; allow `storage.googleapis.com`, `pub.dev`, and any
+hosts required by Git dependencies. A first install needs roughly 1.5 GB of
+downloads plus several GB of extraction space.
+
+In Codex Cloud environment settings, select this repository and set the **setup
+script** to `bash tool/setup_codex_cloud.sh` (run from the checkout root). If a
+maintenance/resume script is supported, use the same command to refresh resolved
+dependencies. Save/publish the environment configuration as the UI requires and
+select it for future tasks. SDK snapshot/cache persistence is platform-dependent;
+the script reinstalls when absent. Setup-shell exports do not persist to new
+command shells: source the generated environment file in each shell, or run
+`bash tool/setup_codex_cloud.sh flutter analyze` to execute a command directly.
+Keep outbound package access enabled during dependency resolution in task time,
+or ensure the required packages are already cached.
+
+Linux supports source editing, analysis, and unit/widget tests. Windows native
+API integration, executable builds, packaging, and desktop smoke tests require
+a Windows runner with the Windows Flutter toolchain. Android, Apple, Chrome,
+and Linux desktop doctor warnings do not block this workflow.
+
 ## Current workflows
 
 - First launch collects the business profile, owner display name and separate login name, currency, financial-year start, and optional GST details. It confirms the owner password and (in Portable mode) the workspace password before creating data. Windows Portable setup accepts removable media or a fixed volume whose physical disks report a USB/FireWire bus, follows resolved directory links, rejects internal, network, unknown, and app-data volumes, and will not overwrite a folder that already contains `business.enc`; choose “Open an existing portable workspace” for an existing file. Per-type reminder schedules are stored even if WhatsApp is configured later; defaults are weekly customer-balance reminders on Monday at 09:00 and disabled overdue reminders. Optional WhatsApp setup stores credentials and approved template names in the encrypted workspace and offers a read-only Meta phone-profile connection check; it never sends a message.
