@@ -3257,28 +3257,49 @@ class _AppHomeState extends ConsumerState<AppHome> {
           builder: (dialogContext, refresh) {
             final requested = <String, double>{};
             final transactionLines = <TransactionLineInput>[];
+            String? previewError;
             for (final line in items) {
               final id = '${line['id']}';
               final input = controllers[id];
               if (input == null) continue;
+              if (input.text.trim().isEmpty) continue;
               final qty = double.tryParse(input.text.trim());
-              if (qty == null || !qty.isFinite || qty <= 0) continue;
+              if (qty == null || !qty.isFinite || qty < 0) {
+                previewError = 'Enter a valid non-negative quantity.';
+                break;
+              }
+              if (qty == 0) continue;
+              final ordered = _number(line['quantity']);
+              final alreadyFulfilled = _number(line['fulfilledQuantity']);
+              final remaining = ordered - alreadyFulfilled;
+              if (qty > remaining + 1e-8) {
+                previewError =
+                    'Fulfill at most $remaining ${line['unit']} of ${line['product']}.';
+                break;
+              }
+              final cumulative = alreadyFulfilled + qty;
+              final totalDiscount = _number(line['discount']);
+              final cumulativeDiscount = cumulative + 1e-8 >= ordered
+                  ? totalDiscount
+                  : (totalDiscount * cumulative / ordered * 100)
+                            .roundToDouble() /
+                        100;
+              final fulfillmentDiscount =
+                  (cumulativeDiscount - _number(line['fulfilledDiscount']))
+                      .clamp(0, totalDiscount)
+                      .toDouble();
               requested[id] = qty;
               transactionLines.add(
                 TransactionLineInput(
                   productId: '${line['productId']}',
                   quantity: qty,
                   unitPrice: _number(line['unitPrice']),
-                  discount:
-                      _number(line['discount']) *
-                      qty /
-                      _number(line['quantity']),
+                  discount: fulfillmentDiscount,
                 ),
               );
             }
             TransactionPreview? preview;
-            String? previewError;
-            if (transactionLines.isNotEmpty) {
+            if (previewError == null && transactionLines.isNotEmpty) {
               try {
                 preview = calculateTransactionPreview(
                   data: data,
