@@ -2,6 +2,27 @@
 
 A calm, local-first Windows business app for Indian wholesalers and distributors. It provides secure local workspaces and practical product, contact, billing, purchase, payment, expense, and reporting workflows.
 
+## Project overview
+
+Aangan brings everyday wholesale operations into a Windows desktop workspace built with Flutter and Dart.
+
+### Highlights
+
+- Product and contact management alongside billing, purchases, payments, and expenses.
+- Reports and bank statement reconciliation for day-to-day bookkeeping.
+- Local workspace storage with installed and portable modes.
+
+### Explore the code
+
+| Directory | Purpose |
+| --- | --- |
+| `lib/` | Flutter application and business workflows |
+| `test/` | Unit and widget tests |
+| `windows/` | Windows desktop runner and native integration |
+| `tool/` | Development utilities |
+
+The following guide covers setup, implemented workflows, verification boundaries, and remaining device checks.
+
 ## Run on Windows
 
 Install Flutter for Windows, then run:
