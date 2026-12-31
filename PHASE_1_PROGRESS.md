@@ -1,5 +1,7 @@
 # Phase 1 progress
 
+Latest checkpoint is Phase 1.10 on codex/phase-1-10-final-verification. The final task PR provides authoritative CI and merge status. PHASE_1_REPORT.md lists evidence and open acceptance gaps.
+
 ## Completed
 - Phase 1.1 merged through PR #3 at 16dd54f. Analysis clean, 106 tests passed, Windows release CI 52998270202 passed.
 - Phase 1.2 merged through PR #4 at 3ee0a23. Analysis clean, 108 tests and posting verifier passed. Windows release CI 53022631490 passed. Original posting reconciliation now accounts for subsequent settlement and advance allocation.
@@ -59,3 +61,14 @@ Phase 1.9 analysis clean and all 124 tests passed. Create the task PR, verify Wi
 
 ## Phase 1.9 Windows CI diagnosis
 PR #11 at dcd4b87 passed local analysis and 124 tests, but Windows run 53030441588 failed in Test. Both GitHub log download routes were denied by the Cloud network. The only initial annotation was exit code 1. Added failure-only CI annotations containing the tail of the captured test output while preserving the test command and exit status. The next run must establish the actual failure and pass before integration.
+
+## Phase 1.9 integration and Phase 1.10
+PR #11 merged at f473efb after diagnostic Windows CI 53030981247 passed. The prior run's test failure remains unexplained because raw logs were unavailable. The development branch was fetched and verified. Phase 1.10 adds a combined purchase/sale/receipt/return/order-cancel/expense/reopen/restore scenario. Closing figures are inventory ₹970, AR ₹390, AP ₹944, cash ₹900, bank ₹200 and profit ₹170. Automatic backup tests verify five-copy retention, preserved unrelated files and visible failure after a committed save.
+
+Accounting-year and login-limiter verifiers passed. The Portable-path verifier incorrectly assumed a Windows root for a Linux temporary path. Its expectation now follows platform policy, retaining Windows checks and adding an explicit Windows CI step. Full-suite and final Windows CI are the next gates. The report contains the complete original requirement cross-check and remaining manual/workflow gaps.
+
+## Final-suite failure resolved
+The first Phase 1.10 full run failed on the backup test's assertion that the encrypted file never contains the short substring Tea. Encoded ciphertext can contain that text by coincidence. The assertion now checks the serialized plaintext name field, preserving the intended check without a random substring collision. This explains the observed local failure. The earlier Windows failure has unavailable logs and remains unconfirmed.
+
+## Final local verification and exact resume point
+Analysis clean and all 126 automated tests passed after correcting the flaky assertion. Accounting-year, login-limiter, Portable-path and Portable KDF compatibility verifiers passed. Create the Phase 1.10 PR, verify Windows analysis/tests, explicit Portable volume verifier, release build and artifact upload, review and merge only when all gates pass. Fetch and confirm the task commit is in codex/aangan-cloud. Once that merge is verified, use PHASE_1_REPORT.md for the remaining Windows/manual/device acceptance and workflow gaps. Keep Phase 1 Partial. Continue within Phase 1 only.

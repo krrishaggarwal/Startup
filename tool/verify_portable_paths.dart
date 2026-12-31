@@ -48,9 +48,19 @@ Future<void> main() async {
       'A not-yet-created Portable workspace on the host volume was accepted.',
     );
     check(
-      await isOnSameResolvedVolume(Directory(workspace), hostAppData),
-      'A not-yet-created output path did not resolve through its existing ancestor.',
+      Platform.isWindows
+          ? await isOnSameResolvedVolume(Directory(workspace), hostAppData)
+          : !await isOnSameResolvedVolume(Directory(workspace), hostAppData),
+      'The output volume did not follow the platform-specific resolution policy.',
     );
+    if (!Platform.isWindows) {
+      check(
+        await resolvedVolumeRootForPath(workspace, isDirectory: true) == null &&
+            await resolvedVolumeRootForPath(hostAppData, isDirectory: true) ==
+                null,
+        'Non-Windows paths must retain an unresolved Windows volume root.',
+      );
+    }
     check(
       !await isOnDifferentResolvedVolume(
         Directory(hostAppData),

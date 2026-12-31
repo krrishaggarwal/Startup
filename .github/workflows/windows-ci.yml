@@ -68,6 +68,9 @@ jobs:
           }
           exit $testExitCode
 
+      - name: Verify Portable volume safety
+        run: dart run tool/verify_portable_paths.dart
+
       - name: Build Windows release
         run: flutter build windows --release --no-pub
 
