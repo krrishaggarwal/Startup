@@ -16,6 +16,8 @@ import 'package:qr/qr.dart' as qr;
 import 'core/business_store.dart';
 import 'ui/workspace_actions.dart';
 import 'ui/fields_dialog.dart';
+import 'core/workspace_search.dart';
+import 'ui/workspace_search_delegate.dart';
 import 'core/app_providers.dart';
 import 'core/workspace_repository.dart';
 import 'core/domain_repositories.dart';
@@ -462,6 +464,7 @@ class _AppHomeState extends ConsumerState<AppHome> {
   }
 
   Future<void> _discardUnlockedWorkspace() async {
+    if (mounted) Navigator.of(context).popUntil((route) => route.isFirst);
     _lockTimer?.cancel();
     _stopSyncScheduler();
     _reminderTimer?.cancel();
@@ -4814,7 +4817,10 @@ class _AppHomeState extends ConsumerState<AppHome> {
       deviceId: '${data['syncDeviceId'] ?? _id()}',
       changedAt: timestamp,
     );
-    await workspace!.save(draft);
+    final target = workspace;
+    if (target == null) throw StateError('The workspace is locked.');
+    await target.save(draft);
+    if (!mounted || workspace != target || !ready) return;
     data = draft;
     if (mounted) setState(() {});
   }
@@ -5205,7 +5211,12 @@ class _AppHomeState extends ConsumerState<AppHome> {
         onReset: _resetWorkspace,
       );
     }
-    return Listener(
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyK, control: true): _searchWorkspace,
+        const SingleActivator(LogicalKeyboardKey.keyL, control: true, shift: true): () { _discardUnlockedWorkspace(); },
+      },
+      child: Listener(
       onPointerDown: (_) => _resetLockTimer(),
       onPointerMove: (_) => _resetLockTimer(),
       onPointerSignal: (_) => _resetLockTimer(),
@@ -5282,7 +5293,7 @@ class _AppHomeState extends ConsumerState<AppHome> {
           },
         ),
       ),
-    );
+    ));
   }
 
   Future<void> _showMorePages() async {
@@ -5410,6 +5421,36 @@ class _AppHomeState extends ConsumerState<AppHome> {
     );
   }
 
+  bool _searchOpen = false;
+  Future<void> _searchWorkspace() async {
+    if (_searchOpen || !ready) return;
+    _searchOpen = true;
+    try {
+      final result = await showSearch<WorkspaceSearchResult?>(
+        context: context,
+        delegate: WorkspaceSearchDelegate(search: (query) {
+          if (!ready || !workspaceOpen) return const [];
+          return searchWorkspace(data, {
+            for (final permission in ['products','contacts','sales','purchases','reports'])
+              if (_can(permission)) permission,
+          }, query);
+        }),
+      );
+      if (result == null || !mounted || !ready || !workspaceOpen || !_can(result.collection)) return;
+      final record = (data[result.collection] as List? ?? const []).whereType<Map>()
+          .where((row) => '${row['id']}' == result.id).firstOrNull;
+      if (record == null) return;
+      switch (result.collection) {
+        case 'products': await _showStockHistory(record);
+        case 'contacts': await _showContactProfile(record);
+        case 'sales': if (_can('reports')) _showRecord(record, 'Sale');
+        case 'purchases': if (_can('reports')) _showRecord(record, 'Purchase');
+      }
+    } finally {
+      _searchOpen = false;
+    }
+  }
+
   Widget _topbar(bool narrow) => Container(
     height: 76,
     padding: const EdgeInsets.symmetric(horizontal: 28),
@@ -5433,6 +5474,11 @@ class _AppHomeState extends ConsumerState<AppHome> {
           ),
         ),
         const Spacer(),
+        IconButton(
+          tooltip: 'Search workspace (Ctrl+K)',
+          onPressed: _searchWorkspace,
+          icon: const Icon(Icons.search),
+        ),
         IconButton(
           tooltip: 'Lock workspace',
           onPressed: _discardUnlockedWorkspace,

@@ -54,7 +54,19 @@ jobs:
         run: flutter analyze --no-pub
 
       - name: Test
-        run: flutter test --no-pub --reporter expanded
+        run: |
+          $testOutput = & flutter test --no-pub --reporter expanded 2>&1
+          $testExitCode = $LASTEXITCODE
+          $testOutput | ForEach-Object { Write-Output $_ }
+          if ($testExitCode -ne 0) {
+            $diagnostic = ($testOutput | Select-Object -Last 60 | Out-String)
+            if ($diagnostic.Length -gt 12000) {
+              $diagnostic = $diagnostic.Substring($diagnostic.Length - 12000)
+            }
+            $diagnostic = $diagnostic.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            Write-Output "::error title=Flutter test failure::$diagnostic"
+          }
+          exit $testExitCode
 
       - name: Build Windows release
         run: flutter build windows --release --no-pub
