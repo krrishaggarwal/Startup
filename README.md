@@ -75,6 +75,10 @@ Conflicting sync packages involving return credits require review before merging
 
 The workspace header's New menu starts a sale, purchase, payment, expense, product or person workflow from any page. It lists actions granted to the signed-in role and uses the existing permission-checked handlers.
 
+## Form feedback
+
+Shared entry dialogs keep entered values when validation fails and show errors next to the relevant fields. Names are required where a name field is present. Expense amounts validate inline before the dialog closes. Standard Material controls support focus navigation and keyboard submission. Custom document forms still need the full desktop usability review.
+
 ## Current workflows
 
 - First launch collects the business profile, owner display name and separate login name, currency, financial-year start, and optional GST details. It confirms the owner password and (in Portable mode) the workspace password before creating data. Windows Portable setup accepts removable media or a fixed volume whose physical disks report a USB/FireWire bus, follows resolved directory links, rejects internal, network, unknown, and app-data volumes, and will not overwrite a folder that already contains `business.enc`; choose “Open an existing portable workspace” for an existing file. Per-type reminder schedules are stored even if WhatsApp is configured later; defaults are weekly customer-balance reminders on Monday at 09:00 and disabled overdue reminders. Optional WhatsApp setup stores credentials and approved template names in the encrypted workspace and offers a read-only Meta phone-profile connection check; it never sends a message.
