@@ -17,6 +17,26 @@ To create a Windows build:
 flutter build windows --release
 ```
 
+## Codex Cloud development (Linux)
+
+Run the bootstrap from the repository root:
+
+```bash
+bash tool/setup_codex_cloud.sh
+source /workspace/work/flutter-env.sh
+flutter analyze
+flutter test
+```
+
+The bootstrap installs Flutter **3.47.7** with Dart **3.13.5**, verifies the
+SDK archive checksum, and runs `flutter pub get` with the existing lockfile.
+It stores the SDK and caches under `/workspace/work` by default. If you set
+`CODEX_FLUTTER_ROOT` to a different absolute path, source
+`$CODEX_FLUTTER_ROOT/flutter-env.sh` in each new shell.
+
+In Codex Cloud, use `bash tool/setup_codex_cloud.sh` as the setup command.
+Building the Windows desktop app requires a Windows runner.
+
 ## Current workflows
 
 - First launch collects the business profile, owner display name and separate login name, currency, financial-year start, and optional GST details. It confirms the owner password and (in Portable mode) the workspace password before creating data. Windows Portable setup accepts removable media or a fixed volume whose physical disks report a USB/FireWire bus, follows resolved directory links, rejects internal, network, unknown, and app-data volumes, and will not overwrite a folder that already contains `business.enc`; choose “Open an existing portable workspace” for an existing file. Per-type reminder schedules are stored even if WhatsApp is configured later; defaults are weekly customer-balance reminders on Monday at 09:00 and disabled overdue reminders. Optional WhatsApp setup stores credentials and approved template names in the encrypted workspace and offers a read-only Meta phone-profile connection check; it never sends a message.
