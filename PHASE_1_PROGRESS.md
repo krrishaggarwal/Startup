@@ -20,3 +20,11 @@ Two party scenarios cover ₹236 invoices paid ₹177, a ₹118 return, ₹59 av
 
 ## Latest verification
 Phase 1.3 analysis clean, 114 automated tests passed and standalone sync verifier passed. The return and order scenarios use synthetic data. Next create the task PR, wait for Windows analysis, tests, release build and artifact upload, inspect reviews and mergeability, then merge when all conditions pass. Fetch codex/aangan-cloud and start Phase 1.4 expense validation, cash/bank and cost-centre reconciliation, persisted P&L and failed-save handling. Phase 1.3 remains Partial for period-close and manual acceptance evidence.
+
+## Phase 1.3 integration
+PR #5, commit 6102e34, merged after Windows CI 53024472251 passed analysis, tests, release build and artifact upload. No review comments or unresolved conflicts. The fetched development branch contains the implementation. Phase 1.4 is now active on codex/phase-1-4-expense-reliability.
+
+## Phase 1.4 verification
+The focused expense scenario passed. It verifies ₹300 total expense and loss, ₹180/₹120 cost-centre allocations, ₹100 cash and ₹200 bank reduction. A manifest staging write failure leaves saved expenses unchanged, and retry succeeds. No app defect was confirmed. Full suite and Windows CI are the next gates.
+
+Phase 1.4 local analysis clean and all 115 tests passed. Create the task PR and verify Windows CI before merging. Next task is 1.5 workspace restart, persistence, login/lock/recovery and interrupted-operation safety.

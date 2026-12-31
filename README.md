@@ -59,6 +59,10 @@ Payments → Return credits lists unapplied credits from sales and purchase retu
 
 Conflicting sync packages involving return credits require review before merging. Packages that overspend a return credit are rejected atomically.
 
+## Expense reliability regression
+
+`test/expense_reliability_test.dart` posts ₹100 each by Cash, Bank and UPI. It verifies ₹300 expense and loss, ₹100 cash reduction, ₹200 bank reduction, and cost-centre expenses of ₹180 North and ₹120 South after encrypted reopening. A blocked manifest staging write must preserve the previously saved books and permit retry. Categories and invalid amounts/modes also have coverage.
+
 ## Current workflows
 
 - First launch collects the business profile, owner display name and separate login name, currency, financial-year start, and optional GST details. It confirms the owner password and (in Portable mode) the workspace password before creating data. Windows Portable setup accepts removable media or a fixed volume whose physical disks report a USB/FireWire bus, follows resolved directory links, rejects internal, network, unknown, and app-data volumes, and will not overwrite a folder that already contains `business.enc`; choose “Open an existing portable workspace” for an existing file. Per-type reminder schedules are stored even if WhatsApp is configured later; defaults are weekly customer-balance reminders on Monday at 09:00 and disabled overdue reminders. Optional WhatsApp setup stores credentials and approved template names in the encrypted workspace and offers a read-only Meta phone-profile connection check; it never sends a message.
