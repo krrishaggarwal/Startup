@@ -15,6 +15,7 @@ import 'package:qr/qr.dart' as qr;
 
 import 'core/business_store.dart';
 import 'ui/workspace_actions.dart';
+import 'ui/fields_dialog.dart';
 import 'core/app_providers.dart';
 import 'core/workspace_repository.dart';
 import 'core/domain_repositories.dart';
@@ -9097,6 +9098,13 @@ class _AppHomeState extends ConsumerState<AppHome> {
         ('note', 'Note'),
         ('paymentMode', 'Paid by'),
       ],
+      validators: {
+        'amount': (value) {
+          final amount = double.tryParse(value);
+          return amount == null || !amount.isFinite || amount < 0.005
+              ? 'Enter an amount of at least ₹0.01.' : null;
+        },
+      },
       selectOptions: {
         'category': const [
           'Rent',
@@ -10255,104 +10263,14 @@ class _AppHomeState extends ConsumerState<AppHome> {
     String initialType = 'Customer',
     Set<String> obscureFields = const {},
     Map<String, List<String>> selectOptions = const {},
-  }) async {
-    final controllers = {
-      for (final f in fields)
-        f.$1: TextEditingController(text: initial?[f.$1]?.toString() ?? ''),
-    };
-    final selections = <String, String>{
-      for (final entry in selectOptions.entries)
-        entry.key: entry.value.contains(initial?[entry.key]?.toString())
-            ? initial![entry.key].toString()
-            : entry.value.first,
-    };
-    String type = initialType;
-    final result = await showDialog<Map<String, String>>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, refresh) => AlertDialog(
-          title: Text(title),
-          content: SizedBox(
-            width: 400,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (selectType)
-                    DropdownButtonFormField<String>(
-                      initialValue: type,
-                      items: const [
-                        DropdownMenuItem(
-                          value: 'Customer',
-                          child: Text('Customer'),
-                        ),
-                        DropdownMenuItem(
-                          value: 'Supplier',
-                          child: Text('Supplier'),
-                        ),
-                      ],
-                      onChanged: (v) => refresh(() => type = v!),
-                      decoration: const InputDecoration(labelText: 'Type'),
-                    ),
-                  ...fields.map(
-                    (f) => Padding(
-                      padding: const EdgeInsets.only(top: 11),
-                      child: selectOptions.containsKey(f.$1)
-                          ? DropdownButtonFormField<String>(
-                              initialValue: selections[f.$1],
-                              items: selectOptions[f.$1]!
-                                  .map(
-                                    (value) => DropdownMenuItem(
-                                      value: value,
-                                      child: Text(value),
-                                    ),
-                                  )
-                                  .toList(),
-                              onChanged: (value) => refresh(() {
-                                if (value == null) return;
-                                selections[f.$1] = value;
-                                controllers[f.$1]!.text = value;
-                              }),
-                              decoration: InputDecoration(labelText: f.$2),
-                            )
-                          : TextField(
-                              controller: controllers[f.$1],
-                              obscureText: obscureFields.contains(f.$1),
-                              decoration: InputDecoration(labelText: f.$2),
-                            ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () {
-                final values = {
-                  for (final e in controllers.entries)
-                    e.key: e.value.text.trim(),
-                  ...selections,
-                };
-                if (selectType) values['_type'] = type;
-                Navigator.pop(ctx, values);
-              },
-              child: const Text('Save'),
-            ),
-          ],
-        ),
-      ),
-    );
-    for (final c in controllers.values) {
-      c.dispose();
-    }
-    if (result == null || result['name'] == '') return null;
-    return result;
-  }
+    Map<String, String? Function(String)> validators = const {},
+  }) => showDialog<Map<String, String>>(
+    context: context,
+    builder: (_) => FieldsDialog(title: title, fields: fields, initial: initial,
+      selectType: selectType, initialType: initialType,
+      obscureFields: obscureFields, selectOptions: selectOptions,
+      validators: validators),
+  );
 
   void _showRecord(Map r, String label) {
     final items = (r['items'] as List?)?.cast<Map>() ?? [r];

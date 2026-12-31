@@ -46,3 +46,8 @@ Phase 1.6 analysis clean and all 118 tests passed. Create the task PR and verify
 PR #8 merged at 1679071 after Windows CI 53027469035 passed. The development tip was fetched and verified. Phase 1.7 adds a shared header New menu so common entry workflows are reachable without page navigation. It filters role permissions and delegates to the existing handlers. New UI lives in lib/ui/workspace_actions.dart, with tests for role filtering, dispatch and absence when no actions are allowed. Beginner walkthrough remains open.
 
 Phase 1.7 analysis clean and all 120 tests passed. Create the task PR and verify Windows CI before merging. Then begin Phase 1.8 inline validation and preserving invalid form input, using a reusable dialog in lib/ui and the current fields-dialog callers.
+
+## Phase 1.7 integration and Phase 1.8
+PR #9 merged at 6d1aee8 after Windows CI 53028419615 passed. Phase 1.8 extracted the shared fields dialog to lib/ui/fields_dialog.dart. It now validates before closing, retains entered values on error, requires names and supports caller validators. Expense amount errors appear inline. The widget regression passed for blank name, invalid amount, preserved input, dropdown selection and successful correction. Existing empty states remain available. Complete custom form and desktop accessibility walkthroughs remain open.
+
+Phase 1.8 analysis clean and all 121 tests passed. Create the task PR and verify Windows CI before merging. Next add permission-aware global search, keyboard entry and lock shortcuts in Phase 1.9, then combined regression and the final Phase 1 evidence cross-check in 1.10.
