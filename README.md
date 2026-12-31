@@ -67,6 +67,10 @@ Conflicting sync packages involving return credits require review before merging
 
 `test/workspace_snapshot_reliability_test.dart` verifies that save captures nested records before yielding, recovers an authenticated backup after a damaged manifest, rejects a wrong key and reopens the recovered fixture in a separate Dart process. Full Windows app restart and installed/portable device continuity remain acceptance checks.
 
+## Backup and restore regression
+
+`test/backup_restore_reliability_test.dart` exports the synthetic cash and credit transaction fixtures into self-contained encrypted backups and restores each into an isolated workspace. It reconciles inventory, dues, journals and audit records after reopening. Corrupt and wrong-key restores must fail while preserving the saved books. Credential prompts, safety-copy behavior and physical-drive restores remain acceptance checks.
+
 ## Current workflows
 
 - First launch collects the business profile, owner display name and separate login name, currency, financial-year start, and optional GST details. It confirms the owner password and (in Portable mode) the workspace password before creating data. Windows Portable setup accepts removable media or a fixed volume whose physical disks report a USB/FireWire bus, follows resolved directory links, rejects internal, network, unknown, and app-data volumes, and will not overwrite a folder that already contains `business.enc`; choose “Open an existing portable workspace” for an existing file. Per-type reminder schedules are stored even if WhatsApp is configured later; defaults are weekly customer-balance reminders on Monday at 09:00 and disabled overdue reminders. Optional WhatsApp setup stores credentials and approved template names in the encrypted workspace and offers a read-only Meta phone-profile connection check; it never sends a message.
