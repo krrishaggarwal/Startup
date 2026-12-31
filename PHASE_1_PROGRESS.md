@@ -33,3 +33,11 @@ Phase 1.4 local analysis clean and all 115 tests passed. Create the task PR and 
 PR #6 merged at 0f85520 after Windows CI 53025409094 passed. Current task is Phase 1.5 on codex/phase-1-5-persistence-reliability. A regression demonstrated that nested mutation immediately after save changed persisted stock from the intended 10 to 999. Save now takes a JSON deep copy before its first await. The focused regression passed, including wrong-key rejection, recovery of a prior authenticated manifest and reopening in a separate Dart process. Encryption formats and derivation are unchanged. Full Windows application restart and installed/portable continuity remain unverified. Next run analysis, the full suite and Windows CI, then integrate the task and continue Phase 1.6 backups and isolated restore.
 
 Phase 1.5 analysis clean and all 116 automated tests passed. The task PR must pass Windows CI before merging. Keep manual Windows, login/lock and hardware acceptance gaps open.
+
+## Phase 1.5 integration and Phase 1.6
+PR #7 merged after Windows CI 53026416037 passed analysis, 116 tests, release build and artifact upload. The development branch was fetched and the merged commit verified. Phase 1.6 is active on codex/phase-1-6-backup-restore. Verify self-contained encrypted backup restore in isolation, financial/inventory reconciliation and corruption rejection before touching live state.
+
+## Phase 1.6 coverage
+Added cash and credit backup scenarios using the Phase 1.1 fixture. Exported backups are self-contained, restored without source shards and reconciled after reopen. Corruption and wrong-key rejection are verified before writing replacement books. The focused wrong-key assertion was refined to the actual FormatException result. UI credentials, pre-restore safety-copy acceptance, automatic backup schedules and physical-drive restore remain open. No app change has been required for this bounded scenario.
+
+Phase 1.6 analysis clean and all 118 tests passed. Create the task PR and verify Windows CI before integration. Phase 1.7 navigation and common workflows follows the merge. Preserve open acceptance gaps in the tracker.
