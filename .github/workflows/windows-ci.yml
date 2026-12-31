@@ -22,7 +22,7 @@ jobs:
 
     steps:
       - name: Check out the event commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
@@ -35,12 +35,17 @@ jobs:
 
       - name: Verify Flutter and Dart versions
         run: |
-          $version = flutter --version --machine | ConvertFrom-Json
-          if ($version.frameworkVersion -ne '3.47.7' -or
-              ($version.dartSdkVersion -split ' ')[0] -ne '3.13.5') {
-            throw "Expected Flutter 3.47.7 and Dart 3.13.5. Found Flutter $($version.frameworkVersion) and Dart $($version.dartSdkVersion)."
+          $version = flutter --version | Out-String
+          $exitCode = $LASTEXITCODE
+          Write-Output $version
+          if ($exitCode -ne 0) {
+            Write-Output "::error::flutter --version exited with code $exitCode"
+            exit $exitCode
           }
-          Write-Output "Flutter $($version.frameworkVersion), Dart $($version.dartSdkVersion)"
+          if ($version -notmatch '\bFlutter 3\.47\.7\b' -or $version -notmatch '\bDart 3\.13\.5\b') {
+            Write-Output "::error::Expected Flutter 3.47.7 with Dart 3.13.5. Detected: $($version.Trim() -replace '\r?\n', ' | ')"
+            exit 1
+          }
 
       - name: Resolve locked dependencies
         run: flutter pub get --enforce-lockfile
