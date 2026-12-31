@@ -208,7 +208,8 @@ class BusinessStore {
   }
 
   Future<void> save(Map<String, dynamic> data) async {
-    final snapshot = Map<String, dynamic>.from(data);
+    final snapshot = (jsonDecode(jsonEncode(data)) as Map)
+        .cast<String, dynamic>();
     final previous = _saveQueue;
     final release = Completer<void>();
     _saveQueue = release.future;

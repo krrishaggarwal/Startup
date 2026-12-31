@@ -28,3 +28,8 @@ PR #5, commit 6102e34, merged after Windows CI 53024472251 passed analysis, test
 The focused expense scenario passed. It verifies ₹300 total expense and loss, ₹180/₹120 cost-centre allocations, ₹100 cash and ₹200 bank reduction. A manifest staging write failure leaves saved expenses unchanged, and retry succeeds. No app defect was confirmed. Full suite and Windows CI are the next gates.
 
 Phase 1.4 local analysis clean and all 115 tests passed. Create the task PR and verify Windows CI before merging. Next task is 1.5 workspace restart, persistence, login/lock/recovery and interrupted-operation safety.
+
+## Phase 1.4 integration and Phase 1.5
+PR #6 merged at 0f85520 after Windows CI 53025409094 passed. Current task is Phase 1.5 on codex/phase-1-5-persistence-reliability. A regression demonstrated that nested mutation immediately after save changed persisted stock from the intended 10 to 999. Save now takes a JSON deep copy before its first await. The focused regression passed, including wrong-key rejection, recovery of a prior authenticated manifest and reopening in a separate Dart process. Encryption formats and derivation are unchanged. Full Windows application restart and installed/portable continuity remain unverified. Next run analysis, the full suite and Windows CI, then integrate the task and continue Phase 1.6 backups and isolated restore.
+
+Phase 1.5 analysis clean and all 116 automated tests passed. The task PR must pass Windows CI before merging. Keep manual Windows, login/lock and hardware acceptance gaps open.
