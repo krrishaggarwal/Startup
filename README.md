@@ -37,6 +37,18 @@ It stores the SDK and caches under `/workspace/work` by default. If you set
 In Codex Cloud, use `bash tool/setup_codex_cloud.sh` as the setup command.
 Building the Windows desktop app requires a Windows runner.
 
+## Phase 1.1 transaction regression
+
+Run `flutter test test/transaction_reliability_test.dart` with synthetic data in a temporary encrypted workspace. The same two documents run once on credit and once with immediate cash payment. The test reopens storage after each save across the April–May boundary.
+
+| Checkpoint | Stock and valuation | Credit run | Cash run |
+| --- | --- | --- | --- |
+| Opening | 10 kg tea at ₹40, no coffee, ₹400 inventory | No dues | ₹1,000 cash |
+| Purchase | 20 kg tea at ₹50 average and 5 kg coffee at ₹40, ₹1,200 inventory | ₹944 payable | ₹56 cash |
+| Sale | 16 kg tea and 3 kg coffee, ₹920 inventory | ₹708 receivable and ₹944 payable | ₹764 cash, no dues |
+
+The purchase is ₹820 less ₹20 discount plus ₹144 GST. The sale is ₹640 less ₹40 discount plus ₹108 GST. Cost of goods sold is ₹280, giving ₹320 gross profit. The tests check both sides of each journal, stock movements, party balances and audit history. An oversale on the second line must leave the original books unchanged. These checks exercise posting and storage directly. Desktop form entry and a full process restart remain separate checks.
+
 ## Current workflows
 
 - First launch collects the business profile, owner display name and separate login name, currency, financial-year start, and optional GST details. It confirms the owner password and (in Portable mode) the workspace password before creating data. Windows Portable setup accepts removable media or a fixed volume whose physical disks report a USB/FireWire bus, follows resolved directory links, rejects internal, network, unknown, and app-data volumes, and will not overwrite a folder that already contains `business.enc`; choose “Open an existing portable workspace” for an existing file. Per-type reminder schedules are stored even if WhatsApp is configured later; defaults are weekly customer-balance reminders on Monday at 09:00 and disabled overdue reminders. Optional WhatsApp setup stores credentials and approved template names in the encrypted workspace and offers a read-only Meta phone-profile connection check; it never sends a message.
