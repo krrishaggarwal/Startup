@@ -41,3 +41,8 @@ PR #7 merged after Windows CI 53026416037 passed analysis, 116 tests, release bu
 Added cash and credit backup scenarios using the Phase 1.1 fixture. Exported backups are self-contained, restored without source shards and reconciled after reopen. Corruption and wrong-key rejection are verified before writing replacement books. The focused wrong-key assertion was refined to the actual FormatException result. UI credentials, pre-restore safety-copy acceptance, automatic backup schedules and physical-drive restore remain open. No app change has been required for this bounded scenario.
 
 Phase 1.6 analysis clean and all 118 tests passed. Create the task PR and verify Windows CI before integration. Phase 1.7 navigation and common workflows follows the merge. Preserve open acceptance gaps in the tracker.
+
+## Phase 1.6 integration and Phase 1.7
+PR #8 merged at 1679071 after Windows CI 53027469035 passed. The development tip was fetched and verified. Phase 1.7 adds a shared header New menu so common entry workflows are reachable without page navigation. It filters role permissions and delegates to the existing handlers. New UI lives in lib/ui/workspace_actions.dart, with tests for role filtering, dispatch and absence when no actions are allowed. Beginner walkthrough remains open.
+
+Phase 1.7 analysis clean and all 120 tests passed. Create the task PR and verify Windows CI before merging. Then begin Phase 1.8 inline validation and preserving invalid form input, using a reusable dialog in lib/ui and the current fields-dialog callers.

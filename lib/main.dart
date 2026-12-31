@@ -14,6 +14,7 @@ import 'package:printing/printing.dart';
 import 'package:qr/qr.dart' as qr;
 
 import 'core/business_store.dart';
+import 'ui/workspace_actions.dart';
 import 'core/app_providers.dart';
 import 'core/workspace_repository.dart';
 import 'core/domain_repositories.dart';
@@ -5442,12 +5443,21 @@ class _AppHomeState extends ConsumerState<AppHome> {
           style: const TextStyle(color: muted),
         ),
         const SizedBox(width: 16),
-        if (page == 0 && _can('sales'))
-          FilledButton.icon(
-            onPressed: () => _recordDocument('Sales'),
-            icon: const Icon(Icons.add, size: 18),
-            label: const Text('New sale'),
-          ),
+        WorkspaceActions(
+          permissions: {
+            for (final permission in ['sales','purchases','payments','expenses','editProducts','editContacts'])
+              if (_can(permission)) permission,
+          },
+          onSelected: (action) {
+            if (action == 'payment') {
+              _addPayment();
+            } else if (action == 'expense') {
+              _addExpense();
+            } else {
+              _quickAdd(action);
+            }
+          },
+        ),
       ],
     ),
   );
