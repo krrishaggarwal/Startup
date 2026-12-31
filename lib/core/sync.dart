@@ -7,6 +7,7 @@ import 'package:crypto/crypto.dart';
 import 'package:encrypt/encrypt.dart' as enc;
 
 import 'security.dart';
+import 'transactions.dart' show availableReturnCredit;
 
 const syncEntityCollections = <String>[
   'businessProfile',
@@ -592,6 +593,26 @@ SyncMergeResult mergeSyncEvents({
     }
     events.add(Map<String, dynamic>.from(event));
     existingEvents[id] = event;
+  }
+  final creditOperations = (data['journals'] as List? ?? const [])
+      .whereType<Map>()
+      .where(
+        (row) => {
+          'returnCreditApplication',
+          'returnCreditRefund',
+        }.contains(row['sourceType']),
+      )
+      .toList();
+  if (creditOperations.isNotEmpty) {
+    if (conflictCount > 0) {
+      throw const FormatException(
+        'Sync conflicts involving return credits require review before merging.',
+      );
+    }
+    for (final returnId
+        in creditOperations.map((row) => '${row['sourceId']}').toSet()) {
+      availableReturnCredit(data, returnId);
+    }
   }
   data['syncEvents'] = events;
   data['syncVersions'] = versions;

@@ -2184,3 +2184,156 @@ String _nextNumber(List records, String prefix) {
   }
   return '$prefix-${(highest + 1).toString().padLeft(4, '0')}';
 }
+
+/// Unconsumed base-currency credit created by a posted return.
+double availableReturnCredit(Map data, String returnId) {
+  final returns = (data['returns'] as List? ?? const [])
+      .whereType<Map>()
+      .where((row) => row['id'] == returnId)
+      .toList();
+  if (returns.length != 1) throw const FormatException('Return not found.');
+  final returned = returns.single;
+  final account = returned['kind'] == 'sale'
+      ? 'Customer advances'
+      : 'Supplier advances';
+  var available = 0.0;
+  for (final journal
+      in (data['journals'] as List? ?? const []).whereType<Map>()) {
+    final original =
+        journal['sourceId'] == returnId &&
+        journal['sourceType'] ==
+            (returned['kind'] == 'sale' ? 'saleReturn' : 'purchaseReturn');
+    final consumption =
+        journal['sourceId'] == returnId &&
+        {
+          'returnCreditApplication',
+          'returnCreditRefund',
+        }.contains(journal['sourceType']);
+    if (!original && !consumption) continue;
+    for (final entry
+        in (journal['entries'] as List? ?? const []).whereType<Map>()) {
+      if (entry['account'] != account) continue;
+      final debit = _number(entry['debit']);
+      final credit = _number(entry['credit']);
+      if (!debit.isFinite || !credit.isFinite || debit < 0 || credit < 0) {
+        throw const FormatException(
+          'The return credit ledger requires review.',
+        );
+      }
+      available += returned['kind'] == 'sale' ? credit - debit : debit - credit;
+    }
+  }
+  if (!available.isFinite || available < -0.009) {
+    throw const FormatException(
+      'This return credit has conflicting consumption records.',
+    );
+  }
+  return _money(available);
+}
+
+/// Applies credit to one same-party base-currency invoice or records an actual
+/// refund. The caller persists the returned draft atomically.
+Map<String, dynamic> consumeReturnCredit(
+  Map<String, dynamic> source, {
+  required String returnId,
+  required String operationId,
+  required double amount,
+  required DateTime createdAt,
+  required String actor,
+  String? invoiceId,
+  String paymentMode = 'Bank',
+}) {
+  if (operationId.trim().isEmpty ||
+      (source['journals'] as List? ?? const []).whereType<Map>().any(
+        (journal) => journal['id'] == 'RC-$operationId',
+      )) {
+    throw const FormatException('This credit operation was already recorded.');
+  }
+  if (!amount.isFinite ||
+      amount <= 0 ||
+      _money(amount) != amount ||
+      amount > availableReturnCredit(source, returnId)) {
+    throw const FormatException(
+      'Enter an amount within the available return credit.',
+    );
+  }
+  final data = _copy(source);
+  final returned = (data['returns'] as List).cast<Map>().singleWhere(
+    (row) => row['id'] == returnId,
+  );
+  final sale = returned['kind'] == 'sale';
+  final returnDate = DateTime.tryParse('${returned['date']}');
+  if (returnDate == null || createdAt.isBefore(returnDate)) {
+    throw const FormatException('The credit operation must follow the return.');
+  }
+  final entries = <Map<String, dynamic>>[];
+  final advance = sale ? 'Customer advances' : 'Supplier advances';
+  _entry(entries, advance, sale ? amount : 0, sale ? 0 : amount);
+  if (invoiceId != null) {
+    final invoices = (data[sale ? 'sales' : 'purchases'] as List).cast<Map>();
+    final invoice = invoices.where((row) => row['id'] == invoiceId).firstOrNull;
+    if (invoice == null ||
+        invoice['contactId'] != returned['contactId'] ||
+        invoice['legacyImported'] == true ||
+        '${invoice['currency'] ?? baseCurrencyCode(data)}' !=
+            baseCurrencyCode(data)) {
+      throw const FormatException(
+        'Choose an open invoice for this party in the business currency.',
+      );
+    }
+    final date = DateTime.tryParse('${invoice['date']}');
+    if (date == null ||
+        date.isAfter(createdAt) ||
+        baseInvoiceOutstanding(invoice) < amount) {
+      throw const FormatException('Credit cannot exceed the invoice balance.');
+    }
+    invoice['paid'] = _money(_number(invoice['paid']) + amount);
+    invoice['status'] = baseInvoiceOutstanding(invoice) == 0
+        ? 'Paid'
+        : 'Partial';
+    _entry(
+      entries,
+      sale ? 'Accounts receivable' : 'Accounts payable',
+      sale ? 0 : amount,
+      sale ? amount : 0,
+    );
+  } else {
+    if (!{'Cash', 'Bank', 'UPI'}.contains(paymentMode)) {
+      throw const FormatException('Choose Cash, Bank or UPI for the refund.');
+    }
+    _entry(
+      entries,
+      _cashAccount(paymentMode),
+      sale ? 0 : amount,
+      sale ? amount : 0,
+    );
+    final contact = (data['contacts'] as List).cast<Map>().singleWhere(
+      (row) => row['id'] == returned['contactId'],
+    );
+    contact['balance'] = _money(
+      _number(contact['balance']) + (sale ? amount : -amount),
+    );
+  }
+  final journal = _journal(
+    'RC-$operationId',
+    createdAt.toIso8601String(),
+    actor,
+    entries,
+    sourceType: invoiceId == null
+        ? 'returnCreditRefund'
+        : 'returnCreditApplication',
+    sourceId: returnId,
+  );
+  journal['id'] = 'RC-$operationId';
+  if (invoiceId != null) journal['invoiceId'] = invoiceId;
+  (data['journals'] as List).insert(0, journal);
+  _audit(
+    data,
+    invoiceId == null ? 'Return credit refunded' : 'Return credit applied',
+    '${returned['number']} · ₹${amount.toStringAsFixed(2)}',
+    createdAt.toIso8601String(),
+    actor,
+    summarizeAuditChanges(source, data),
+  );
+  return data;
+}

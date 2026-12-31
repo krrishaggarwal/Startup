@@ -1,0 +1,22 @@
+# Phase 1 progress
+
+## Completed
+- Phase 1.1 merged through PR #3 at 16dd54f. Analysis clean, 106 tests passed, Windows release CI 52998270202 passed.
+- Phase 1.2 merged through PR #4 at 3ee0a23. Analysis clean, 108 tests and posting verifier passed. Windows release CI 53022631490 passed. Original posting reconciliation now accounts for subsequent settlement and advance allocation.
+
+## Current task
+Phase 1.3 on codex/phase-1-3-returns-cancellations. The user approved return credit application and refunds, including partial use, through the expanded authorization. Implement dedicated journals linked to the return and derive available credit from journal history. This preserves the existing return and avoids introducing a fictional payment. Keep the original GST and valuation postings.
+
+## Verification limits
+Desktop workflows, physical Windows devices and full process restart require further evidence. Phase 1.3–1.10 remain open. Use synthetic data. Run analysis, the full suite, review and Windows CI for every task PR before merging into codex/aangan-cloud. Fetch after each merge. Continue sequentially and record exact next steps here.
+
+## Phase 1.3 decisions and scope
+
+Return credit use is journal-based, with immutable source links and no synthetic cash record. Available credit derives from the return's advance journal entry less its application and refund entries. Applications currently accept same-party business-currency invoices. Foreign invoice targets need an FX settlement extension. Credit operation IDs prevent duplicate retries, and available amounts prevent excess consumption. Sync rejects overspent credits atomically and defers conflicting packages involving credits for review. This is intentionally conservative because timestamp conflict resolution can otherwise combine incompatible financial states.
+
+Payments exposes Return credits. Only the payments permission permits use. The dialog prevents overlapping credit operations. Refunds change party balances and cash/bank. Applications reclassify advances and settle invoice dues while preserving the net party balance. The existing GST return postings and purchase weighted-average-cost behavior remain authoritative.
+
+Two party scenarios cover ₹236 invoices paid ₹177, a ₹118 return, ₹59 available credit, full refund and full application alternatives, partial application/refunds, encrypted reopen and concurrent overconsumption rejection. Order cancellation tests cover open and partly fulfilled sales/purchase orders, preserving posted books and rejecting retries. Period-close controls were not found in the current posting implementation and remain a documented gap.
+
+## Latest verification
+Phase 1.3 analysis clean, 114 automated tests passed and standalone sync verifier passed. The return and order scenarios use synthetic data. Next create the task PR, wait for Windows analysis, tests, release build and artifact upload, inspect reviews and mergeability, then merge when all conditions pass. Fetch codex/aangan-cloud and start Phase 1.4 expense validation, cash/bank and cost-centre reconciliation, persisted P&L and failed-save handling. Phase 1.3 remains Partial for period-close and manual acceptance evidence.
