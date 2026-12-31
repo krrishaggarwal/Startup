@@ -1,0 +1,64 @@
+name: Windows CI
+
+on:
+  push:
+    branches: [main, codex/aangan-cloud]
+  pull_request:
+    branches: [main, codex/aangan-cloud]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Analyze, test, and build Windows
+    runs-on: windows-latest
+    timeout-minutes: 35
+
+    steps:
+      - name: Check out the event commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Install Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.47.7'
+
+      - name: Verify Flutter and Dart versions
+        run: |
+          $version = flutter --version --machine | ConvertFrom-Json
+          if ($version.frameworkVersion -ne '3.47.7' -or
+              ($version.dartSdkVersion -split ' ')[0] -ne '3.13.5') {
+            throw "Expected Flutter 3.47.7 and Dart 3.13.5. Found Flutter $($version.frameworkVersion) and Dart $($version.dartSdkVersion)."
+          }
+          Write-Output "Flutter $($version.frameworkVersion), Dart $($version.dartSdkVersion)"
+
+      - name: Resolve locked dependencies
+        run: flutter pub get --enforce-lockfile
+
+      - name: Analyze
+        run: flutter analyze --no-pub
+
+      - name: Test
+        run: flutter test --no-pub --reporter expanded
+
+      - name: Build Windows release
+        run: flutter build windows --release --no-pub
+
+      - name: Upload Windows release bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: aangan-windows-x64-release
+          path: build/windows/x64/runner/Release/
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 14
