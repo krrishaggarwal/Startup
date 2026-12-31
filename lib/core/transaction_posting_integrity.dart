@@ -139,6 +139,36 @@ Map<String, dynamic> transactionPostingIntegrityReport(
     );
   }
 
+  // An invoice's paid total includes later settlements. Its original
+  // journal only includes tender recorded when the invoice was posted.
+  final laterSettlements = <(String, Object?), double>{};
+  for (final payment
+      in (data['payments'] as List? ?? const []).whereType<Map>()) {
+    if (payment['legacyImported'] == true) continue;
+    final direction = '${payment['type']}';
+    final allocations = (payment['allocations'] as List? ?? const [])
+        .whereType<Map>();
+    for (final allocation in allocations) {
+      final documentId = allocation['documentId'];
+      if (documentId == null ||
+          (allocation['allocationBatchId'] == null &&
+              (payment['embeddedInDocumentJournal'] == true ||
+                  payment['sourceDocumentId'] != null ||
+                  payment['id'] == '$documentId-payment'))) {
+        continue;
+      }
+      final amount = _readMoney(allocation['amount']);
+      if (amount != null && amount >= 0) {
+        final key = (direction, documentId);
+        laterSettlements.update(
+          key,
+          (total) => total + amount,
+          ifAbsent: () => amount,
+        );
+      }
+    }
+  }
+
   for (final raw in (data['sales'] as List? ?? const [])) {
     if (raw is! Map) continue;
     verifyDocument(
@@ -148,6 +178,7 @@ Map<String, dynamic> transactionPostingIntegrityReport(
       expectations: () => _documentExpectations(
         raw,
         sale: true,
+        laterPaid: laterSettlements[('Received', raw['id'])] ?? 0,
         warning: warning,
         onUnknownCost: () => unverifiedInventoryCosts++,
       ),
@@ -162,6 +193,7 @@ Map<String, dynamic> transactionPostingIntegrityReport(
       expectations: () => _documentExpectations(
         raw,
         sale: false,
+        laterPaid: laterSettlements[('Paid', raw['id'])] ?? 0,
         warning: warning,
         onUnknownCost: () {},
       ),
@@ -260,19 +292,36 @@ Map<String, dynamic> transactionPostingIntegrityReport(
       'bank' || 'upi' => 'Bank',
       _ => null,
     };
+    // Applying an advance appends allocations posted in another journal.
     final allocations = (raw['allocations'] as List? ?? const [])
-        .whereType<Map>()
+        .whereType<Map>();
+    final originalAllocations = allocations
+        .where((allocation) => allocation['allocationBatchId'] == null)
         .map((allocation) => _readMoney(allocation['amount']))
         .toList();
-    final allocated = allocations.any((value) => value == null)
+    final allocated = originalAllocations.any((value) => value == null)
         ? null
-        : _money(allocations.fold<double>(0, (sum, value) => sum + value!));
-    final explicitUnallocated = _readMoney(raw['unallocated']);
-    final unallocated =
-        explicitUnallocated ??
-        (amount == null || allocated == null
-            ? null
-            : _money(amount - allocated));
+        : _money(
+            originalAllocations.fold<double>(0, (sum, value) => sum + value!),
+          );
+    final appliedAdvances = allocations
+        .where((row) => row['allocationBatchId'] != null)
+        .map((row) => _readMoney(row['settlementBase'] ?? row['amount']));
+    final remaining = _readMoney(raw['unallocated']);
+    final unallocated = remaining == null
+        ? (amount == null || allocated == null || appliedAdvances.isNotEmpty
+              ? null
+              : _money(amount - allocated))
+        : (remaining < 0 ||
+                  appliedAdvances.any((value) => value == null || value < 0)
+              ? null
+              : _money(
+                  remaining +
+                      appliedAdvances.fold<double>(
+                        0,
+                        (sum, value) => sum + value!,
+                      ),
+                ));
     if (amount == null ||
         allocated == null ||
         unallocated == null ||
@@ -372,13 +421,17 @@ Map<String, dynamic> transactionPostingIntegrityReport(
 List<_JournalExpectation> _documentExpectations(
   Map record, {
   required bool sale,
+  required double laterPaid,
   required void Function(Map, String, {double? difference}) warning,
   required void Function() onUnknownCost,
 }) {
   final subtotal = _readMoney(record['subtotal']);
   final tax = _readMoney(record['tax']);
   final amount = _readMoney(record['amount']);
-  final paid = _readMoney(record['paid']);
+  final cumulativePaid = _readMoney(record['paid']);
+  final paid = cumulativePaid == null
+      ? null
+      : _money(cumulativePaid - laterPaid);
   if (subtotal == null || tax == null || amount == null || paid == null) {
     warning(record, 'The saved transaction totals are incomplete.');
     return const [];
