@@ -1223,12 +1223,14 @@ class PaymentsPage extends StatelessWidget {
     required this.onAdd,
     required this.onAllocate,
     required this.canAllocate,
+    this.onReturnCredit,
       required this.canPrintCheques,
       required this.onPrintCheque,
   });
   final Map<String, dynamic> data;
   final VoidCallback onAdd;
   final ValueChanged<Map> onAllocate;
+  final VoidCallback? onReturnCredit;
   final bool canAllocate;
   final bool canPrintCheques;
   final ValueChanged<Map> onPrintCheque;
@@ -1301,11 +1303,12 @@ class PaymentsPage extends StatelessWidget {
     return _PageFrame(
       title: 'Payments & dues',
       subtitle: 'Open invoice balances, sorted by how overdue they are.',
-      action: FilledButton.icon(
-        onPressed: onAdd,
-        icon: const Icon(Icons.add),
-        label: const Text('Record payment'),
-      ),
+      action: Wrap(spacing: 8, children: [
+        if (canAllocate && onReturnCredit != null)
+          OutlinedButton(onPressed: onReturnCredit, child: const Text('Return credits')),
+        FilledButton.icon(onPressed: onAdd, icon: const Icon(Icons.add),
+            label: const Text('Record payment')),
+      ]),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

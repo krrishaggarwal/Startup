@@ -169,6 +169,31 @@ Map<String, dynamic> transactionPostingIntegrityReport(
     }
   }
 
+  for (final journal in journals.where(
+    (row) => row['sourceType'] == 'returnCreditApplication',
+  )) {
+    final invoiceId = journal['invoiceId'];
+    for (final entry
+        in (journal['entries'] as List? ?? const []).whereType<Map>()) {
+      final direction = entry['account'] == 'Accounts receivable'
+          ? 'Received'
+          : entry['account'] == 'Accounts payable'
+          ? 'Paid'
+          : null;
+      if (direction == null) continue;
+      final amount = _readMoney(
+        entry[direction == 'Received' ? 'credit' : 'debit'],
+      );
+      if (amount != null) {
+        laterSettlements.update(
+          (direction, invoiceId),
+          (total) => total + amount,
+          ifAbsent: () => amount,
+        );
+      }
+    }
+  }
+
   for (final raw in (data['sales'] as List? ?? const [])) {
     if (raw is! Map) continue;
     verifyDocument(

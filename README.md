@@ -53,6 +53,12 @@ The purchase is ₹820 less ₹20 discount plus ₹144 GST. The sale is ₹640 l
 
 Run `flutter test test/payment_reliability_test.dart` to check both customer and supplier settlements in synthetic encrypted workspaces. A ₹150 settlement closes a ₹118 bill and leaves ₹27 on a ₹59 bill. A selected ₹47 settlement closes that balance and records a ₹20 advance. Applying it to a new ₹59 bill leaves ₹39 due, with no bank movement. A final ₹39 settlement clears all dues. Total bank movement is ₹236 in each direction. The integrity report checks original document and payment postings using their original allocation amounts.
 
+## Return credits
+
+Payments → Return credits lists unapplied credits from sales and purchase returns. Apply an amount to a same-party open invoice in the business currency, or record an actual Cash, Bank or UPI refund. Credit can remain unapplied. Each use keeps the return reference, journal and audit history. Refunds affect cash or bank, while applications reclassify the advance against the invoice balance. Foreign-currency invoice applications require a separate settlement workflow.
+
+Conflicting sync packages involving return credits require review before merging. Packages that overspend a return credit are rejected atomically.
+
 ## Current workflows
 
 - First launch collects the business profile, owner display name and separate login name, currency, financial-year start, and optional GST details. It confirms the owner password and (in Portable mode) the workspace password before creating data. Windows Portable setup accepts removable media or a fixed volume whose physical disks report a USB/FireWire bus, follows resolved directory links, rejects internal, network, unknown, and app-data volumes, and will not overwrite a folder that already contains `business.enc`; choose “Open an existing portable workspace” for an existing file. Per-type reminder schedules are stored even if WhatsApp is configured later; defaults are weekly customer-balance reminders on Monday at 09:00 and disabled overdue reminders. Optional WhatsApp setup stores credentials and approved template names in the encrypted workspace and offers a read-only Meta phone-profile connection check; it never sends a message.

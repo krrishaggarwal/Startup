@@ -5520,6 +5520,7 @@ class _AppHomeState extends ConsumerState<AppHome> {
         data: workspaceSnapshot,
         onAdd: () => _addPayment(),
         onAllocate: _allocatePaymentAdvance,
+        onReturnCredit: _manageReturnCredit,
         canAllocate: _can('payments'),
         canPrintCheques: _can('payments'),
         onPrintCheque: _printChequePayment,
@@ -9242,6 +9243,75 @@ class _AppHomeState extends ConsumerState<AppHome> {
       _notice(error.message);
     } catch (error) {
       _notice('Advance could not be applied. No changes were saved. $error');
+    }
+  }
+
+  bool _returnCreditBusy = false;
+
+  Future<void> _manageReturnCredit() async {
+    if (_returnCreditBusy) return;
+    if (!_can('payments')) {
+      _notice('Your account cannot use return credits.');
+      return;
+    }
+    _returnCreditBusy = true;
+    try {
+      final credits = (data['returns'] as List).cast<Map>()
+          .where((row) => availableReturnCredit(data, '${row['id']}') > 0).toList();
+      if (credits.isEmpty) {
+        _notice('There are no unapplied return credits.');
+        return;
+      }
+      final credit = await showDialog<Map>(
+        context: context,
+        builder: (ctx) => SimpleDialog(
+          title: const Text('Choose return credit'),
+          children: [
+            for (final row in credits)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(ctx, row),
+                child: Text('${row['number']} · ${row['contact']} · ${_money(availableReturnCredit(data, "${row['id']}"))}'),
+              ),
+          ],
+        ),
+      );
+      if (credit == null || !mounted) return;
+      final invoiceKey = credit['kind'] == 'sale' ? 'sales' : 'purchases';
+      final invoices = (data[invoiceKey] as List).cast<Map>().where((row) =>
+          row['contactId'] == credit['contactId'] && row['legacyImported'] != true &&
+          baseInvoiceOutstanding(row) > 0 &&
+          '${row['currency'] ?? baseCurrencyCode(data)}' == baseCurrencyCode(data)).toList();
+      final values = await _fieldsDialog(
+        'Use return credit',
+        [('action', 'Action'), ('amount', 'Amount in business currency'),
+         ('invoice', 'Invoice for application'), ('paymentMode', 'Refund account')],
+        selectOptions: {
+          'action': ['Apply to invoice', 'Record refund'],
+          'invoice': ['Choose an invoice', ...invoices.map((row) => '${row['number']}')],
+          'paymentMode': ['Bank', 'Cash', 'UPI'],
+        },
+      );
+      if (values == null || !mounted) return;
+      final applying = values['action'] == 'Apply to invoice';
+      final invoice = invoices.where((row) => row['number'] == values['invoice']).firstOrNull;
+      if (applying && invoice == null) {
+        _notice('Choose an open invoice for the credit application.');
+        return;
+      }
+      final draft = consumeReturnCredit(data,
+          returnId: '${credit['id']}', operationId: _id(),
+          amount: double.tryParse(values['amount'] ?? '') ?? double.nan,
+          createdAt: DateTime.now(), actor: '${currentUser['username'] ?? 'Owner'}',
+          invoiceId: applying ? '${invoice!['id']}' : null,
+          paymentMode: values['paymentMode'] ?? 'Bank');
+      await _commit(draft, action: applying ? 'Return credit applied' : 'Return credit refunded',
+          detail: '${credit['number']} · ${values['amount']}');
+    } on FormatException catch (error) {
+      _notice(error.message);
+    } catch (error) {
+      _notice('Return credit could not be saved. $error');
+    } finally {
+      _returnCreditBusy = false;
     }
   }
 
