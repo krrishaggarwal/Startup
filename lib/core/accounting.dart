@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'cost_centres.dart';
+
 const defaultChartOfAccounts = <Map<String, String>>[
   {'name': 'Cash', 'type': 'Asset'},
   {'name': 'Bank', 'type': 'Asset'},
@@ -22,6 +24,10 @@ const defaultChartOfAccounts = <Map<String, String>>[
   {'name': 'Cost of goods sold', 'type': 'Expense'},
   {'name': 'Inventory adjustment', 'type': 'Expense'},
   {'name': 'Purchase price variance', 'type': 'Expense'},
+  {'name': 'Interest income', 'type': 'Income'},
+  {'name': 'Interest expense', 'type': 'Expense'},
+  {'name': 'Foreign exchange gain', 'type': 'Income'},
+  {'name': 'Foreign exchange loss', 'type': 'Expense'},
 ];
 
 const accountTypes = <String>[
@@ -92,7 +98,8 @@ ManualJournalResult createManualJournal(
   if (entries.length < 2) {
     throw const FormatException('A journal needs at least two account lines.');
   }
-  final validAccounts = chartOfAccounts(source).keys.toSet();
+  final chart = chartOfAccounts(source);
+  final validAccounts = chart.keys.toSet();
   var debits = 0.0;
   var credits = 0.0;
   final cleanEntries = <Map<String, dynamic>>[];
@@ -113,12 +120,27 @@ ManualJournalResult createManualJournal(
     }
     final roundedDebit = _money(debit);
     final roundedCredit = _money(credit);
+    final rawAllocations = (entry['costAllocations'] as List? ?? const []);
+    final accountType = chart[account];
+    if (rawAllocations.isNotEmpty &&
+        accountType != 'Income' &&
+        accountType != 'Expense') {
+      throw FormatException(
+        'Cost centres can only be assigned to income or expense account $account.',
+      );
+    }
+    final costAllocations = validateCostAllocations(
+      source,
+      rawAllocations,
+      roundedDebit > 0 ? roundedDebit : roundedCredit,
+    );
     debits += roundedDebit;
     credits += roundedCredit;
     cleanEntries.add({
       'account': account,
       'debit': roundedDebit,
       'credit': roundedCredit,
+      if (costAllocations.isNotEmpty) 'costAllocations': costAllocations,
     });
   }
   debits = _money(debits);

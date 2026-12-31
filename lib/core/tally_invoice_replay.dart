@@ -499,6 +499,7 @@ TallyInvoiceReplayPlan prepareTallyInvoiceReplay({
           dueDate: DateTime.tryParse('${sourceRow['dueDate'] ?? ''}') ?? date,
           actor: actor,
           businessGstin: businessGstin,
+          enforceCreditLimit: false,
         ),
       );
       final liveCollection = transaction.data[target] as List;

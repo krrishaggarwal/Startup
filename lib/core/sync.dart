@@ -10,12 +10,15 @@ import 'security.dart';
 
 const syncEntityCollections = <String>[
   'businessProfile',
+  'exchangeRates',
   'products',
   'contacts',
   'sales',
   'purchases',
   'orders',
   'payments',
+  'interestCharges',
+  'interestLedgerCharges',
   'expenses',
   'returns',
   'gst2bRecords',
@@ -26,11 +29,17 @@ const syncEntityCollections = <String>[
   'stockMovements',
   'legacyVoucherHistory',
   'bankStatementRows',
+  'costCategories',
+  'costCenters',
+  'budgets',
+  'scenarios',
+  'scenarioVouchers',
   'syncResolutions',
 ];
 
 const _immutableCollections = <String>{
   'expenses',
+  'interestLedgerCharges',
   'returns',
   'gst2bRecords',
   'journals',
@@ -654,6 +663,12 @@ List<Map<String, dynamic>> _syncRecords(
   Map<String, dynamic> data,
   String collection,
 ) {
+  if (collection == 'exchangeRates') {
+    return ((data['settings'] as Map?)?['exchangeRates'] as List? ?? const [])
+        .whereType<Map>()
+        .map((record) => Map<String, dynamic>.from(record))
+        .toList();
+  }
   if (collection == 'businessProfile') {
     final business = data['business'];
     if (business is! Map || business.isEmpty) return <Map<String, dynamic>>[];
@@ -672,6 +687,23 @@ void _upsertSyncRecord(
   String collection,
   Map<String, dynamic> value,
 ) {
+  if (collection == 'exchangeRates') {
+    final settings = Map<String, dynamic>.from(
+      data['settings'] as Map? ?? const {},
+    );
+    final rates = (settings['exchangeRates'] as List? ?? <dynamic>[]);
+    final index = rates.indexWhere(
+      (record) => record is Map && '${record['id']}' == '${value['id']}',
+    );
+    if (index < 0) {
+      rates.add(value);
+    } else {
+      rates[index] = value;
+    }
+    settings['exchangeRates'] = rates;
+    data['settings'] = settings;
+    return;
+  }
   if (collection == 'businessProfile') {
     final business = Map<String, dynamic>.from(value)..remove('id');
     data['business'] = business;
@@ -694,6 +726,13 @@ void _deleteSyncRecord(
   String collection,
   String entityId,
 ) {
+  if (collection == 'exchangeRates') {
+    final settings = data['settings'] as Map?;
+    (settings?['exchangeRates'] as List? ?? <dynamic>[]).removeWhere(
+      (record) => record is Map && '${record['id']}' == entityId,
+    );
+    return;
+  }
   if (collection == 'businessProfile') {
     data.remove('business');
     return;

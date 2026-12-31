@@ -263,6 +263,90 @@ Map<String, dynamic> profitAndLoss(
   };
 }
 
+/// Period income and expense totals grouped by cost category and cost centre.
+/// Only journal allocations on income or expense accounts are included.
+List<Map<String, dynamic>> costCenterProfitAndLoss(
+  Map data, {
+  required DateTime from,
+  required DateTime through,
+}) {
+  final chart = chartOfAccounts(data);
+  final categories = {
+    for (final category
+        in (data['costCategories'] as List? ?? const []).whereType<Map>())
+      '${category['id'] ?? ''}': category,
+  };
+  final centres = {
+    for (final centre
+        in (data['costCenters'] as List? ?? const []).whereType<Map>())
+      '${centre['id'] ?? ''}': centre,
+  };
+  final totals = <String, Map<String, dynamic>>{};
+  for (final journal
+      in (data['journals'] as List? ?? const [])
+          .where((journal) => journal['legacyImported'] != true)
+          .whereType<Map>()) {
+    final date = _date(journal['date']);
+    if (date == null ||
+        _beforeStart(date, from) ||
+        date.isAfter(_endOfDay(through))) {
+      continue;
+    }
+    for (final entry
+        in (journal['entries'] as List? ?? const []).whereType<Map>()) {
+      final account = '${entry['account'] ?? ''}'.trim();
+      final accountType = chart[account];
+      if (accountType != 'Income' && accountType != 'Expense') continue;
+      final debit = _number(entry['debit']);
+      final credit = _number(entry['credit']);
+      final rawAllocations = (entry['costAllocations'] as List? ?? const []);
+      for (final allocation in rawAllocations.whereType<Map>()) {
+        final centerId = '${allocation['centerId'] ?? ''}';
+        final centre = centres[centerId];
+        if (centre == null) continue;
+        final amount = _number(allocation['amount']);
+        if (!amount.isFinite || amount < 0) continue;
+        final categoryId = '${centre['categoryId'] ?? ''}';
+        final category = categories[categoryId];
+        final row = totals.putIfAbsent(centerId, () {
+          return {
+            'centerId': centerId,
+            'center': '${centre['name'] ?? ''}',
+            'categoryId': categoryId,
+            'category': '${category?['name'] ?? 'Uncategorized'}',
+            'income': 0.0,
+            'expenses': 0.0,
+          };
+        });
+        if (accountType == 'Income') {
+          row['income'] =
+              _number(row['income']) + (credit > 0 ? amount : -amount);
+        } else {
+          row['expenses'] =
+              _number(row['expenses']) + (debit > 0 ? amount : -amount);
+        }
+      }
+    }
+  }
+  final rows = totals.values.map((row) {
+    final income = _money(_number(row['income']));
+    final expenses = _money(_number(row['expenses']));
+    return <String, dynamic>{
+      ...row,
+      'income': income,
+      'expenses': expenses,
+      'netProfit': _money(income - expenses),
+    };
+  }).toList();
+  rows.sort((a, b) {
+    final byCategory = '${a['category']}'.compareTo('${b['category']}');
+    return byCategory != 0
+        ? byCategory
+        : '${a['center']}'.compareTo('${b['center']}');
+  });
+  return rows;
+}
+
 /// Balance sheet as of an inclusive date. Current and prior earnings are
 /// carried into equity so balanced posted journals produce a balanced sheet.
 Map<String, dynamic> balanceSheet(Map data, {required DateTime asOf}) {

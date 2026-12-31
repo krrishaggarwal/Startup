@@ -28,6 +28,7 @@ List<Map<String, dynamic>> contactTransactionHistory(
 
   append('sales', 'Sale');
   append('purchases', 'Purchase');
+  append('interestCharges', 'Interest charge');
   for (final raw in data['orders'] as List? ?? const []) {
     if (raw is! Map || !belongs(raw)) continue;
     result.add({

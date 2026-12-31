@@ -3,6 +3,9 @@ import 'dart:convert';
 import 'gst_treatment.dart';
 import 'gst_registrations.dart';
 import 'audit_changes.dart';
+import 'credit_limits.dart';
+import 'cost_centres.dart';
+import 'foreign_exchange.dart';
 
 class TransactionLineInput {
   const TransactionLineInput({
@@ -34,6 +37,10 @@ class TransactionInput {
     this.businessGstin,
     this.eCommerceGstin,
     this.eCommerceLiability,
+    this.enforceCreditLimit = true,
+    this.costAllocations = const <Map<String, dynamic>>[],
+    this.currencyCode,
+    this.exchangeRate = 1,
   });
 
   final String kind; // sale | purchase
@@ -51,6 +58,13 @@ class TransactionInput {
   final String? businessGstin;
   final String? eCommerceGstin;
   final String? eCommerceLiability; // TCS | 9(5)
+  final bool enforceCreditLimit;
+  final List<Map<String, dynamic>> costAllocations;
+
+  /// Amounts entered on the voucher use this currency. Accounting amounts
+  /// stored in existing fields remain in the business base currency.
+  final String? currencyCode;
+  final double exchangeRate;
 }
 
 class TransactionResult {
@@ -90,12 +104,22 @@ TransactionPreview calculateTransactionPreview({
   required String businessGstin,
   required List<TransactionLineInput> lines,
   bool enforceAvailableStock = true,
+  String? currencyCode,
+  double exchangeRate = 1,
 }) {
   if (kind != 'sale' && kind != 'purchase') {
     throw const FormatException('Choose a sale or a purchase.');
   }
   if (lines.isEmpty) throw const FormatException('Add at least one product.');
   final isSale = kind == 'sale';
+  final baseCode = baseCurrencyCode(data);
+  final voucherCode = normalizeCurrencyCode(currencyCode ?? baseCode);
+  final voucherRate = voucherCode == baseCode ? 1.0 : exchangeRate;
+  if (!voucherRate.isFinite || voucherRate <= 0) {
+    throw const FormatException(
+      'Enter a positive exchange rate for this voucher.',
+    );
+  }
   final contacts = (data['contacts'] as List? ?? const []).cast<Map>();
   final contact = contacts.firstWhere(
     (candidate) => candidate['id'] == contactId,
@@ -132,7 +156,29 @@ TransactionPreview calculateTransactionPreview({
   var cgst = 0.0;
   var sgst = 0.0;
   var igst = 0.0;
-  for (final line in lines) {
+  for (final enteredLine in lines) {
+    if (!enteredLine.unitPrice.isFinite ||
+        enteredLine.unitPrice < 0 ||
+        !enteredLine.discount.isFinite ||
+        enteredLine.discount < 0) {
+      throw const FormatException(
+        'Price and discount must be valid non-negative amounts.',
+      );
+    }
+    final line = TransactionLineInput(
+      productId: enteredLine.productId,
+      quantity: enteredLine.quantity,
+      unitPrice: convertForeignToBase(
+        amount: enteredLine.unitPrice,
+        exchangeRate: voucherRate,
+        baseCurrency: baseCode,
+      ),
+      discount: convertForeignToBase(
+        amount: enteredLine.discount,
+        exchangeRate: voucherRate,
+        baseCurrency: baseCode,
+      ),
+    );
     if (!line.quantity.isFinite || line.quantity <= 0) {
       throw const FormatException('Every quantity must be greater than zero.');
     }
@@ -158,19 +204,52 @@ TransactionPreview calculateTransactionPreview({
         'Only ${_numberText(stock + priorChange)} ${product['unit'] ?? 'units'} of ${product['name']} are in stock.',
       );
     }
-    final rate = effectiveGstRate(product);
-    if (!rate.isFinite || rate < 0 || rate > 100) {
+    final taxRate = effectiveGstRate(product);
+    if (!taxRate.isFinite || taxRate < 0 || taxRate > 100) {
       throw const FormatException('GST rate must be between 0 and 100%.');
     }
-    final gross = _money(line.quantity * line.unitPrice);
+    final foreignGross = roundForeignAmount(
+      line.quantity * enteredLine.unitPrice,
+      voucherCode,
+    );
+    final foreignDiscount = roundForeignAmount(
+      enteredLine.discount,
+      voucherCode,
+    );
+    final gross = convertForeignToBase(
+      amount: foreignGross,
+      exchangeRate: voucherRate,
+      baseCurrency: baseCode,
+    );
     if (!gross.isFinite) {
       throw const FormatException('A line value is larger than supported.');
     }
-    if (line.discount > gross) {
+    if (foreignDiscount > foreignGross) {
       throw const FormatException('A line discount cannot exceed its value.');
     }
-    final taxable = _money(gross - line.discount);
-    final lineTax = _money(taxable * rate / 100);
+    final taxableForeign = roundForeignAmount(
+      foreignGross - foreignDiscount,
+      voucherCode,
+    );
+    final lineDiscount = convertForeignToBase(
+      amount: foreignDiscount,
+      exchangeRate: voucherRate,
+      baseCurrency: baseCode,
+    );
+    final taxable = convertForeignToBase(
+      amount: taxableForeign,
+      exchangeRate: voucherRate,
+      baseCurrency: baseCode,
+    );
+    final taxForeign = roundForeignAmount(
+      taxableForeign * taxRate / 100,
+      voucherCode,
+    );
+    final lineTax = convertForeignToBase(
+      amount: taxForeign,
+      exchangeRate: voucherRate,
+      baseCurrency: baseCode,
+    );
     if (!taxable.isFinite || !lineTax.isFinite) {
       throw const FormatException(
         'The selected line produces an amount larger than supported.',
@@ -181,13 +260,30 @@ TransactionPreview calculateTransactionPreview({
         : issuerStateCode == contactStateCode
         ? 'Intra-state'
         : 'Inter-state';
-    final lineCgst = taxType == 'Intra-state' ? _money(lineTax / 2) : 0.0;
-    final lineSgst = taxType == 'Intra-state'
-        ? _money(lineTax - lineCgst)
+    final foreignCgst = taxType == 'Intra-state'
+        ? roundForeignAmount(taxForeign / 2, voucherCode)
         : 0.0;
-    final lineIgst = taxType == 'Inter-state' ? lineTax : 0.0;
+    final foreignSgst = taxType == 'Intra-state'
+        ? roundForeignAmount(taxForeign - foreignCgst, voucherCode)
+        : 0.0;
+    final foreignIgst = taxType == 'Inter-state' ? taxForeign : 0.0;
+    final lineCgst = convertForeignToBase(
+      amount: foreignCgst,
+      exchangeRate: voucherRate,
+      baseCurrency: baseCode,
+    );
+    final lineSgst = convertForeignToBase(
+      amount: foreignSgst,
+      exchangeRate: voucherRate,
+      baseCurrency: baseCode,
+    );
+    final lineIgst = convertForeignToBase(
+      amount: foreignIgst,
+      exchangeRate: voucherRate,
+      baseCurrency: baseCode,
+    );
     subtotal += taxable;
-    discount += line.discount;
+    discount += lineDiscount;
     tax += lineTax;
     cgst += lineCgst;
     sgst += lineSgst;
@@ -232,6 +328,7 @@ class ExpenseInput {
     required this.createdAt,
     required this.actor,
     this.note = '',
+    this.costAllocations = const <Map<String, dynamic>>[],
   });
 
   final String category;
@@ -240,6 +337,7 @@ class ExpenseInput {
   final DateTime createdAt;
   final String actor;
   final String note;
+  final List<Map<String, dynamic>> costAllocations;
 }
 
 class ExpenseResult {
@@ -283,6 +381,11 @@ ExpenseResult createExpense(Map<String, dynamic> source, ExpenseInput input) {
     throw const FormatException('Expense amount must be at least one paisa.');
   }
   final timestamp = input.createdAt.toIso8601String();
+  final costAllocations = validateCostAllocations(
+    data,
+    input.costAllocations,
+    amount,
+  );
   expenses.insert(0, {
     'id': id,
     'category': input.category,
@@ -291,9 +394,16 @@ ExpenseResult createExpense(Map<String, dynamic> source, ExpenseInput input) {
     'note': input.note.trim(),
     'date': timestamp,
     'createdBy': input.actor,
+    'costAllocations': costAllocations,
   });
   final entries = <Map<String, dynamic>>[];
-  _entry(entries, 'Expense · ${input.category}', amount, 0);
+  _entry(
+    entries,
+    'Expense · ${input.category}',
+    amount,
+    0,
+    costAllocations: costAllocations,
+  );
   _entry(entries, _cashAccount(input.paymentMode), 0, amount);
   (data['journals'] as List).insert(
     0,
@@ -313,10 +423,22 @@ class PaymentAllocationResult {
   const PaymentAllocationResult({
     required this.allocations,
     required this.unallocated,
+    this.realizedFxGain = 0,
+    this.foreignUnallocated = 0,
+    this.settledBase = 0,
   });
 
   final List<Map<String, dynamic>> allocations;
+
+  /// Unallocated payment value in base currency.
   final double unallocated;
+
+  /// Positive is a gain; negative is a loss.
+  final double realizedFxGain;
+  final double foreignUnallocated;
+
+  /// Base-currency cash value of foreign units applied to documents.
+  final double settledBase;
 }
 
 class AdvanceAllocationResult {
@@ -363,16 +485,36 @@ AdvanceAllocationResult applyPaymentAdvance(
   }
   final contactId = '${payment['contactId'] ?? ''}';
   final invoiceKey = direction == 'Received' ? 'sales' : 'purchases';
-  final invoices = (data[invoiceKey] as List? ?? const []).cast<Map>();
-  final allocation = allocatePaymentToInvoices(
+  final contactType = direction == 'Received' ? 'Customer' : 'Supplier';
+  final invoices = [
+    ...(data[invoiceKey] as List? ?? const []).cast<Map>(),
+    ...(data['interestCharges'] as List? ?? const []).whereType<Map>().where(
+      (charge) => charge['contactType'] == contactType,
+    ),
+  ];
+  final base = baseCurrencyCode(data);
+  final currency = normalizeCurrencyCode('${payment['currency'] ?? base}');
+  late final PaymentAllocationResult allocation;
+  late final double advanceValueApplied;
+  final paymentRate = currency == base ? 1.0 : _number(payment['exchangeRate']);
+  final nativeAdvance = currency == base
+      ? unallocated
+      : _number(payment['foreignUnallocated']);
+  allocation = allocateForeignPaymentToInvoices(
     invoices: invoices,
     contactId: contactId,
     direction: direction,
-    amount: unallocated,
+    amount: nativeAdvance,
+    exchangeRate: paymentRate,
+    currency: currency,
+    baseCurrency: base,
+    data: data,
+    asOf: createdAt,
     selectedInvoiceIds: selectedInvoiceIds,
     restrictToSelection: true,
   );
-  final applied = _money(unallocated - allocation.unallocated);
+  advanceValueApplied = allocation.settledBase;
+  final applied = advanceValueApplied;
   if (applied <= 0) {
     throw const FormatException(
       'No amount could be applied to those invoices.',
@@ -383,8 +525,27 @@ AdvanceAllocationResult applyPaymentAdvance(
       .whereType<Map>()
       .map((item) => Map<String, dynamic>.from(item))
       .toList();
+  for (final item in allocation.allocations) {
+    item['allocationBatchId'] = journalId;
+  }
   payment['allocations'] = [...previousAllocations, ...allocation.allocations];
-  payment['unallocated'] = allocation.unallocated;
+  payment['unallocated'] = _money(
+    (unallocated - advanceValueApplied).clamp(0, double.infinity).toDouble(),
+  );
+  if (currency != base) {
+    payment['foreignUnallocated'] = allocation.foreignUnallocated;
+  }
+  if (allocation.realizedFxGain != 0) {
+    final contact = (data['contacts'] as List? ?? const [])
+        .whereType<Map>()
+        .where((row) => '${row['id']}' == contactId)
+        .firstOrNull;
+    if (contact != null) {
+      contact['balance'] = _money(
+        _number(contact['balance']) + allocation.realizedFxGain,
+      );
+    }
+  }
   final advance = payment['gstr1ServiceAdvance'];
   if (direction == 'Received' && advance is Map) {
     final advanceData = Map<String, dynamic>.from(advance);
@@ -452,31 +613,65 @@ AdvanceAllocationResult applyPaymentAdvance(
   }
 
   _ensureCollections(data);
-  final entries = <Map<String, dynamic>>[];
-  if (direction == 'Received') {
-    _entry(entries, 'Customer advances', applied, 0);
-    _entry(entries, 'Accounts receivable', 0, applied);
-  } else {
-    _entry(entries, 'Accounts payable', applied, 0);
-    _entry(entries, 'Supplier advances', 0, applied);
-  }
-  final timestamp = createdAt.toIso8601String();
-  (data['journals'] as List).insert(
+  final carryingApplied = allocation.allocations.fold<double>(
     0,
-    _journal(
-      'ADV-$journalId',
-      timestamp,
-      actor,
-      entries,
-      sourceType: 'paymentAllocation',
-      sourceId: paymentId,
-    ),
+    (sum, row) => sum + _number(row['amount']),
   );
+  final entries = _foreignAdvanceAllocationEntries(
+    direction: direction,
+    advanceValue: applied,
+    carryingValue: carryingApplied,
+    realizedFxGain: allocation.realizedFxGain,
+  );
+  final timestamp = createdAt.toIso8601String();
+  final allocationJournal = _journal(
+    'ADV-$journalId',
+    timestamp,
+    actor,
+    entries,
+    sourceType: 'paymentAllocation',
+    sourceId: paymentId,
+  );
+  allocationJournal['allocationBatchId'] = journalId;
+  (data['journals'] as List).insert(0, allocationJournal);
   return AdvanceAllocationResult(
     data: data,
     applied: applied,
-    remaining: allocation.unallocated,
+    remaining: _number(payment['unallocated']),
   );
+}
+
+List<Map<String, dynamic>> _foreignAdvanceAllocationEntries({
+  required String direction,
+  required double advanceValue,
+  required double carryingValue,
+  required double realizedFxGain,
+}) {
+  final entries = <Map<String, dynamic>>[];
+  if (direction == 'Received') {
+    _entry(entries, 'Customer advances', advanceValue, 0);
+    _entry(entries, 'Accounts receivable', 0, carryingValue);
+  } else {
+    _entry(entries, 'Accounts payable', carryingValue, 0);
+    _entry(entries, 'Supplier advances', 0, advanceValue);
+  }
+  if (realizedFxGain > 0) {
+    _entry(entries, 'Foreign exchange gain', 0, realizedFxGain);
+  } else if (realizedFxGain < 0) {
+    _entry(entries, 'Foreign exchange loss', -realizedFxGain, 0);
+  }
+  final debit = entries.fold<double>(
+    0,
+    (sum, row) => sum + _number(row['debit']),
+  );
+  final credit = entries.fold<double>(
+    0,
+    (sum, row) => sum + _number(row['credit']),
+  );
+  if ((_money(debit - credit)).abs() > 0.01) {
+    throw const FormatException('Foreign advance allocation did not balance.');
+  }
+  return entries;
 }
 
 /// Builds a balanced payment journal while keeping excess receipts/payments as
@@ -490,9 +685,9 @@ List<Map<String, dynamic>> paymentJournalEntries({
   if (direction != 'Received' && direction != 'Paid') {
     throw const FormatException('Choose whether money was received or paid.');
   }
-  if (!{'Cash', 'Bank', 'UPI'}.contains(paymentMode)) {
+  if (!{'Cash', 'Bank', 'UPI', 'Cheque'}.contains(paymentMode)) {
     throw const FormatException(
-      'Choose Cash, Bank, or UPI as the payment mode.',
+      'Choose Cash, Bank, UPI, or Cheque as the payment mode.',
     );
   }
   if (!amount.isFinite || !allocated.isFinite || amount <= 0 || allocated < 0) {
@@ -517,6 +712,68 @@ List<Map<String, dynamic>> paymentJournalEntries({
     _entry(entries, 'Accounts payable', applied, 0);
     _entry(entries, 'Supplier advances', advance, 0);
     _entry(entries, cashAccount, 0, total);
+  }
+  return entries;
+}
+
+/// Builds a balanced settlement journal using the invoice's carrying value
+/// and recognizes realized foreign-exchange gain or loss separately.
+List<Map<String, dynamic>> foreignPaymentJournalEntries({
+  required String direction,
+  required double amount,
+  required double allocated,
+  required double unallocated,
+  required double realizedFxGain,
+  required String paymentMode,
+}) {
+  if (direction != 'Received' && direction != 'Paid') {
+    throw const FormatException('Choose whether money was received or paid.');
+  }
+  if (!{'Cash', 'Bank', 'UPI', 'Cheque'}.contains(paymentMode)) {
+    throw const FormatException(
+      'Choose Cash, Bank, UPI, or Cheque as the payment mode.',
+    );
+  }
+  if ([
+        amount,
+        allocated,
+        unallocated,
+        realizedFxGain,
+      ].any((value) => !value.isFinite) ||
+      amount <= 0 ||
+      allocated < 0 ||
+      unallocated < 0) {
+    throw const FormatException('Foreign payment amounts must be valid.');
+  }
+  final total = _money(amount);
+  final applied = _money(allocated);
+  final advance = _money(unallocated);
+  final gain = _money(realizedFxGain);
+  final entries = <Map<String, dynamic>>[];
+  final cashAccount = _cashAccount(paymentMode);
+  if (direction == 'Received') {
+    _entry(entries, cashAccount, total, 0);
+    _entry(entries, 'Accounts receivable', 0, applied);
+    _entry(entries, 'Customer advances', 0, advance);
+    if (gain > 0) _entry(entries, 'Foreign exchange gain', 0, gain);
+    if (gain < 0) _entry(entries, 'Foreign exchange loss', -gain, 0);
+  } else {
+    _entry(entries, 'Accounts payable', applied, 0);
+    _entry(entries, 'Supplier advances', advance, 0);
+    if (gain > 0) _entry(entries, 'Foreign exchange gain', 0, gain);
+    if (gain < 0) _entry(entries, 'Foreign exchange loss', -gain, 0);
+    _entry(entries, cashAccount, 0, total);
+  }
+  final debit = entries.fold<double>(
+    0,
+    (sum, row) => sum + _number(row['debit']),
+  );
+  final credit = entries.fold<double>(
+    0,
+    (sum, row) => sum + _number(row['credit']),
+  );
+  if ((_money(debit - credit)).abs() > 0.01) {
+    throw const FormatException('Foreign-exchange settlement did not balance.');
   }
   return entries;
 }
@@ -547,11 +804,7 @@ PaymentAllocationResult allocatePaymentToInvoices({
         invoice['legacyImported'] == true) {
       return false;
     }
-    final remaining = _money(
-      _number(invoice['amount']) -
-          _number(invoice['returnedAmount']) -
-          _number(invoice['paid']),
-    ).clamp(0, double.infinity).toDouble();
+    final remaining = _openBaseAmount(invoice);
     return remaining > 0 &&
         (!restrictToSelection ||
             selectedInvoiceIds.contains('${invoice['id']}'));
@@ -570,15 +823,13 @@ PaymentAllocationResult allocatePaymentToInvoices({
   var unallocated = paymentAmount;
   for (final invoice in candidates) {
     if (unallocated <= 0) break;
-    final remaining = _money(
-      _number(invoice['amount']) -
-          _number(invoice['returnedAmount']) -
-          _number(invoice['paid']),
-    ).clamp(0, double.infinity).toDouble();
+    final remaining = _openBaseAmount(invoice);
     final applied = _money(remaining < unallocated ? remaining : unallocated);
     invoice['paid'] = _money(_number(invoice['paid']) + applied);
     final netAmount = _money(
-      _number(invoice['amount']) - _number(invoice['returnedAmount']),
+      _number(invoice['amount']) -
+          _number(invoice['returnedAmount']) +
+          _number(invoice['fxUnrealizedAdjustment']),
     ).clamp(0, double.infinity).toDouble();
     invoice['status'] = netAmount == 0
         ? 'Returned'
@@ -600,6 +851,199 @@ PaymentAllocationResult allocatePaymentToInvoices({
   );
 }
 
+/// Applies a payment in any configured currency to base- or foreign-currency
+/// invoices. Both payment proceeds and invoice carrying value are converted to
+/// base currency; their difference is the realized gain or loss.
+PaymentAllocationResult allocateForeignPaymentToInvoices({
+  required List<Map> invoices,
+  required String contactId,
+  required String direction,
+  required double amount,
+  required double exchangeRate,
+  required String currency,
+  required String baseCurrency,
+  Map<String, dynamic>? data,
+  DateTime? asOf,
+  Set<String> selectedInvoiceIds = const {},
+  bool restrictToSelection = false,
+}) {
+  if (direction != 'Received' && direction != 'Paid') {
+    throw const FormatException('Choose whether money was received or paid.');
+  }
+  final code = normalizeCurrencyCode(currency);
+  final base = normalizeCurrencyCode(baseCurrency);
+  if (!amount.isFinite ||
+      amount <= 0 ||
+      !exchangeRate.isFinite ||
+      exchangeRate <= 0) {
+    throw const FormatException('Enter a positive amount and exchange rate.');
+  }
+  final totalForeign = roundForeignAmount(amount, code);
+  final totalBase = convertForeignToBase(
+    amount: totalForeign,
+    exchangeRate: exchangeRate,
+    baseCurrency: base,
+  );
+  if (totalForeign <= 0 || totalBase <= 0) {
+    throw const FormatException(
+      'Payment must be at least one minor currency unit.',
+    );
+  }
+  final candidates = invoices.where((invoice) {
+    if (invoice['contactId'] != contactId ||
+        invoice['legacyImported'] == true) {
+      return false;
+    }
+    final invoiceCurrency = normalizeCurrencyCode(
+      '${invoice['currency'] ?? base}',
+    );
+    if (invoiceCurrency != base && invoice['foreignAmount'] == null) {
+      return false;
+    }
+    final open = invoiceCurrency == base
+        ? _openBaseAmount(invoice)
+        : roundForeignAmount(
+            _number(invoice['foreignAmount']) -
+                _number(invoice['foreignReturnedAmount']) -
+                _number(invoice['foreignPaid']),
+            invoiceCurrency,
+          );
+    return open > 0 &&
+        (!restrictToSelection ||
+            selectedInvoiceIds.contains('${invoice['id']}'));
+  }).toList()..sort((a, b) => '${a['date']}'.compareTo('${b['date']}'));
+  if (restrictToSelection && selectedInvoiceIds.isNotEmpty) {
+    final candidateIds = candidates.map((row) => '${row['id']}').toSet();
+    if (!candidateIds.containsAll(selectedInvoiceIds)) {
+      throw const FormatException('Select only open invoices for this person.');
+    }
+  }
+  final allocations = <Map<String, dynamic>>[];
+  var paymentRemaining = totalForeign;
+  var settledBase = 0.0;
+  var fxGain = 0.0;
+  for (final invoice in candidates) {
+    if (paymentRemaining <= 0) break;
+    final invoiceCode = normalizeCurrencyCode('${invoice['currency'] ?? base}');
+    final invoiceRemaining = invoiceCode == base
+        ? _openBaseAmount(invoice)
+        : roundForeignAmount(
+            _number(invoice['foreignAmount']) -
+                _number(invoice['foreignReturnedAmount']) -
+                _number(invoice['foreignPaid']),
+            invoiceCode,
+          );
+    final invoiceBaseRemaining = _openBaseAmount(invoice);
+    if (invoiceRemaining <= 0 || invoiceBaseRemaining <= 0) continue;
+    final invoiceRate = invoiceCode == base
+        ? 1.0
+        : invoiceCode == code
+        ? exchangeRate
+        : data == null
+        ? throw FormatException(
+            'Save a $invoiceCode rate effective on the payment date before settling this invoice.',
+          )
+        : exchangeRateForDate(
+            data: data,
+            currency: invoiceCode,
+            date: asOf ?? DateTime.now(),
+          );
+    final invoiceBaseValue = invoiceCode == base
+        ? invoiceRemaining
+        : convertForeignToBase(
+            amount: invoiceRemaining,
+            exchangeRate: invoiceRate,
+            baseCurrency: base,
+          );
+    final neededPayment = invoiceCode == code
+        ? invoiceRemaining
+        : convertBaseToForeign(
+            amount: invoiceBaseValue,
+            exchangeRate: exchangeRate,
+            currency: code,
+          );
+    if (neededPayment <= 0) continue;
+    final appliedPayment = roundForeignAmount(
+      paymentRemaining < neededPayment ? paymentRemaining : neededPayment,
+      code,
+    );
+    if (appliedPayment <= 0) continue;
+    final closesInvoice = appliedPayment >= neededPayment;
+    final settlement = convertForeignToBase(
+      amount: appliedPayment,
+      exchangeRate: exchangeRate,
+      baseCurrency: base,
+    );
+    final appliedInvoice = closesInvoice
+        ? invoiceRemaining
+        : invoiceCode == code
+        ? appliedPayment
+        : invoiceCode == base
+        ? settlement.clamp(0, invoiceRemaining).toDouble()
+        : convertBaseToForeign(
+            amount: settlement,
+            exchangeRate: invoiceRate,
+            currency: invoiceCode,
+          ).clamp(0, invoiceRemaining).toDouble();
+    if (appliedInvoice <= 0) continue;
+    var carrying = invoiceCode == base
+        ? appliedInvoice
+        : closesInvoice
+        ? invoiceBaseRemaining
+        : _money(invoiceBaseRemaining * appliedInvoice / invoiceRemaining);
+    carrying = carrying.clamp(0, invoiceBaseRemaining).toDouble();
+    final realized = direction == 'Received'
+        ? _money(settlement - carrying)
+        : _money(carrying - settlement);
+    if (invoiceCode != base) {
+      invoice['foreignPaid'] = roundForeignAmount(
+        _number(invoice['foreignPaid']) + appliedInvoice,
+        invoiceCode,
+      );
+    }
+    invoice['paid'] = _money(_number(invoice['paid']) + carrying);
+    final netBase = _money(
+      _number(invoice['amount']) -
+          _number(invoice['returnedAmount']) +
+          _number(invoice['fxUnrealizedAdjustment']),
+    ).clamp(0, double.infinity).toDouble();
+    invoice['status'] = netBase == 0
+        ? 'Returned'
+        : _number(invoice['paid']) >= netBase
+        ? 'Paid'
+        : 'Partial';
+    allocations.add({
+      'documentId': invoice['id'],
+      'number': invoice['number'],
+      'amount': carrying,
+      if (invoiceCode != base) 'foreignAmount': appliedInvoice,
+      'currency': invoiceCode,
+      'paymentAmount': appliedPayment,
+      'paymentCurrency': code,
+      'invoiceRate': invoiceRate,
+      'settlementRate': exchangeRate,
+      'settlementBase': settlement,
+      'fxDifference': realized,
+      'allocatedAt': (asOf ?? DateTime.now()).toIso8601String(),
+    });
+    settledBase = _money(settledBase + settlement);
+    fxGain = _money(fxGain + realized);
+    paymentRemaining = roundForeignAmount(
+      (paymentRemaining - appliedPayment).clamp(0, double.infinity).toDouble(),
+      code,
+    );
+  }
+  return PaymentAllocationResult(
+    allocations: allocations,
+    unallocated: _money(
+      (totalBase - settledBase).clamp(0, double.infinity).toDouble(),
+    ),
+    realizedFxGain: fxGain,
+    foreignUnallocated: paymentRemaining,
+    settledBase: settledBase,
+  );
+}
+
 /// Creates a document, its stock movements, payment, journal and audit event
 /// in one snapshot. The UI writes the returned snapshot atomically.
 TransactionResult createTransaction(
@@ -612,7 +1056,20 @@ TransactionResult createTransaction(
   if (!input.paid.isFinite || input.paid < 0) {
     throw const FormatException('Payment cannot be negative.');
   }
-  final paid = _money(input.paid);
+  final baseCode = baseCurrencyCode(source);
+  final voucherCode = normalizeCurrencyCode(input.currencyCode ?? baseCode);
+  final voucherRate = voucherCode == baseCode ? 1.0 : input.exchangeRate;
+  if (!voucherRate.isFinite || voucherRate <= 0) {
+    throw const FormatException(
+      'Enter a positive exchange rate for this voucher.',
+    );
+  }
+  final foreignPaid = roundForeignAmount(input.paid, voucherCode);
+  var paid = convertForeignToBase(
+    amount: foreignPaid,
+    exchangeRate: voucherRate,
+    baseCurrency: baseCode,
+  );
   if (input.paid > 0 && paid <= 0) {
     throw const FormatException('Payment must be at least one paisa.');
   }
@@ -692,7 +1149,7 @@ TransactionResult createTransaction(
       (selectedGstin.isEmpty ? business['gstin'] : null);
   final issuingState = issuingRegistration?['gstState'] ?? business['gstState'];
 
-  final lines =
+  final foreignLines =
       input.lines ??
       [
         TransactionLineInput(
@@ -701,7 +1158,27 @@ TransactionResult createTransaction(
           unitPrice: input.unitPrice,
         ),
       ];
-  if (lines.isEmpty) throw const FormatException('Add at least one product.');
+  if (foreignLines.isEmpty) {
+    throw const FormatException('Add at least one product.');
+  }
+  final lines = foreignLines
+      .map(
+        (line) => TransactionLineInput(
+          productId: line.productId,
+          quantity: line.quantity,
+          unitPrice: convertForeignToBase(
+            amount: line.unitPrice,
+            exchangeRate: voucherRate,
+            baseCurrency: baseCode,
+          ),
+          discount: convertForeignToBase(
+            amount: line.discount,
+            exchangeRate: voucherRate,
+            baseCurrency: baseCode,
+          ),
+        ),
+      )
+      .toList(growable: false);
   final products = (data['products'] as List).cast<Map>();
   final outputLines = <Map<String, dynamic>>[];
   var subtotal = 0.0;
@@ -711,12 +1188,28 @@ TransactionResult createTransaction(
   var cgst = 0.0;
   var sgst = 0.0;
   var igst = 0.0;
+  var foreignSubtotal = 0.0;
+  var foreignDiscount = 0.0;
+  var foreignTax = 0.0;
+  var foreignCgst = 0.0;
+  var foreignSgst = 0.0;
+  var foreignIgst = 0.0;
   String? documentTaxType;
   final changes = <String, double>{};
   final purchaseInventoryValues = <String, double>{};
-  for (final line in lines) {
+  for (var lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+    final line = lines[lineIndex];
+    final foreignLine = foreignLines[lineIndex];
     if (!line.quantity.isFinite || line.quantity <= 0) {
       throw const FormatException('Every quantity must be greater than zero.');
+    }
+    if (!foreignLine.unitPrice.isFinite ||
+        foreignLine.unitPrice < 0 ||
+        !foreignLine.discount.isFinite ||
+        foreignLine.discount < 0) {
+      throw const FormatException(
+        'Price and discount must be valid non-negative amounts.',
+      );
     }
     if (!line.unitPrice.isFinite ||
         line.unitPrice < 0 ||
@@ -749,16 +1242,53 @@ TransactionResult createTransaction(
     if (!rate.isFinite || rate < 0 || rate > 100) {
       throw const FormatException('GST rate must be between 0 and 100%.');
     }
-    final gross = _money(line.quantity * line.unitPrice);
+    final foreignGross = roundForeignAmount(
+      foreignLine.quantity * foreignLine.unitPrice,
+      voucherCode,
+    );
+    final foreignLineDiscount = roundForeignAmount(
+      foreignLine.discount,
+      voucherCode,
+    );
+    final gross = convertForeignToBase(
+      amount: foreignGross,
+      exchangeRate: voucherRate,
+      baseCurrency: baseCode,
+    );
     if (!gross.isFinite) {
       throw const FormatException('A line value is larger than supported.');
     }
-    if (line.discount > gross) {
+    if (foreignLineDiscount > foreignGross) {
       throw const FormatException('A line discount cannot exceed its value.');
     }
-    final taxable = _money(gross - line.discount);
-    final lineTax = _money(taxable * rate / 100);
+    final foreignTaxable = roundForeignAmount(
+      foreignGross - foreignLineDiscount,
+      voucherCode,
+    );
+    final foreignLineTax = roundForeignAmount(
+      foreignTaxable * rate / 100,
+      voucherCode,
+    );
+    final lineDiscount = convertForeignToBase(
+      amount: foreignLineDiscount,
+      exchangeRate: voucherRate,
+      baseCurrency: baseCode,
+    );
+    final taxable = convertForeignToBase(
+      amount: foreignTaxable,
+      exchangeRate: voucherRate,
+      baseCurrency: baseCode,
+    );
+    final lineTax = convertForeignToBase(
+      amount: foreignLineTax,
+      exchangeRate: voucherRate,
+      baseCurrency: baseCode,
+    );
     final lineAmount = _money(taxable + lineTax);
+    final foreignLineAmount = roundForeignAmount(
+      foreignTaxable + foreignLineTax,
+      voucherCode,
+    );
     final lineInventoryCost = line.quantity * unitCost;
     if (!taxable.isFinite ||
         !lineTax.isFinite ||
@@ -775,11 +1305,28 @@ TransactionResult createTransaction(
         : businessState == contactState
         ? 'Intra-state'
         : 'Inter-state';
-    final lineCgst = taxType == 'Intra-state' ? _money(lineTax / 2) : 0.0;
-    final lineSgst = taxType == 'Intra-state'
-        ? _money(lineTax - lineCgst)
+    final foreignLineCgst = taxType == 'Intra-state'
+        ? roundForeignAmount(foreignLineTax / 2, voucherCode)
         : 0.0;
-    final lineIgst = taxType == 'Inter-state' ? lineTax : 0.0;
+    final foreignLineSgst = taxType == 'Intra-state'
+        ? roundForeignAmount(foreignLineTax - foreignLineCgst, voucherCode)
+        : 0.0;
+    final foreignLineIgst = taxType == 'Inter-state' ? foreignLineTax : 0.0;
+    final lineCgst = convertForeignToBase(
+      amount: foreignLineCgst,
+      exchangeRate: voucherRate,
+      baseCurrency: baseCode,
+    );
+    final lineSgst = convertForeignToBase(
+      amount: foreignLineSgst,
+      exchangeRate: voucherRate,
+      baseCurrency: baseCode,
+    );
+    final lineIgst = convertForeignToBase(
+      amount: foreignLineIgst,
+      exchangeRate: voucherRate,
+      baseCurrency: baseCode,
+    );
     outputLines.add({
       'productId': product['id'],
       'product': product['name'],
@@ -787,8 +1334,20 @@ TransactionResult createTransaction(
       'quantity': line.quantity,
       'unit': product['unit'] ?? 'pcs',
       'unitPrice': line.unitPrice,
+      if (voucherCode != baseCode) ...{
+        'currency': voucherCode,
+        'exchangeRate': voucherRate,
+        'foreignUnitPrice': foreignLine.unitPrice,
+        'foreignDiscount': foreignLine.discount,
+        'foreignTaxable': foreignTaxable,
+        'foreignTax': foreignLineTax,
+        'foreignAmount': foreignLineAmount,
+        'foreignCgst': foreignLineCgst,
+        'foreignSgst': foreignLineSgst,
+        'foreignIgst': foreignLineIgst,
+      },
       'unitCost': isSale ? unitCost : line.unitPrice,
-      'discount': line.discount,
+      'discount': lineDiscount,
       'taxRate': rate,
       'gstTreatment': treatment,
       'hsn': product['hsn'] ?? '',
@@ -807,7 +1366,13 @@ TransactionResult createTransaction(
           (purchaseInventoryValues[line.productId] ?? 0) + taxable;
     }
     subtotal += taxable;
-    discount += line.discount;
+    discount += lineDiscount;
+    foreignSubtotal += foreignTaxable;
+    foreignDiscount += foreignLineDiscount;
+    foreignTax += foreignLineTax;
+    foreignCgst += foreignLineCgst;
+    foreignSgst += foreignLineSgst;
+    foreignIgst += foreignLineIgst;
     tax += lineTax;
     cgst += lineCgst;
     sgst += lineSgst;
@@ -833,9 +1398,44 @@ TransactionResult createTransaction(
   discount = _money(discount);
   tax = _money(tax);
   final total = _money(subtotal + tax);
+  final foreignTotal = roundForeignAmount(
+    foreignSubtotal + foreignTax,
+    voucherCode,
+  );
+  if (foreignPaid > foreignTotal + 0.01) {
+    throw const FormatException(
+      'Payment cannot be greater than the voucher total.',
+    );
+  }
+  if (paid > total && paid - total <= 0.02) paid = total;
   if (paid > total) {
     throw const FormatException('Payment cannot be greater than the total.');
   }
+  final outstanding = _money(total - paid);
+  if (input.enforceCreditLimit && outstanding > 0) {
+    final assessment = assessPartyCreditLimit(
+      contact,
+      additionalOutstanding: outstanding,
+    );
+    if (assessment.exceedsLimit) {
+      final name = '${contact['name'] ?? 'This party'}';
+      final side = isSale ? 'receivable' : 'payable';
+      throw FormatException(
+        '$name would exceed the credit limit. Current $side: '
+        '${assessment.currentExposure.toStringAsFixed(2)}; '
+        'new outstanding: ${outstanding.toStringAsFixed(2)}; '
+        'projected $side: ${assessment.projectedExposure.toStringAsFixed(2)}; '
+        'limit: ${assessment.limit!.toStringAsFixed(2)}.',
+      );
+    }
+  }
+  final costAllocations = isSale
+      ? validateCostAllocations(data, input.costAllocations, subtotal)
+      : validateCostAllocations(data, const [], 0);
+  final costOfGoodsSoldAllocations = scaleCostAllocations(
+    costAllocations,
+    targetAmount: inventoryCost,
+  );
 
   final records = data[isSale ? 'sales' : 'purchases'] as List;
   final number = _nextNumber(records, isSale ? 'INV' : 'PUR');
@@ -874,6 +1474,19 @@ TransactionResult createTransaction(
     'igst': _money(igst),
     'amount': total,
     'paid': paid,
+    if (voucherCode != baseCode) ...{
+      'currency': voucherCode,
+      'exchangeRate': voucherRate,
+      'foreignSubtotal': roundForeignAmount(foreignSubtotal, voucherCode),
+      'foreignDiscount': roundForeignAmount(foreignDiscount, voucherCode),
+      'foreignTax': roundForeignAmount(foreignTax, voucherCode),
+      'foreignCgst': roundForeignAmount(foreignCgst, voucherCode),
+      'foreignSgst': roundForeignAmount(foreignSgst, voucherCode),
+      'foreignIgst': roundForeignAmount(foreignIgst, voucherCode),
+      'foreignAmount': foreignTotal,
+      'foreignPaid': foreignPaid,
+      'foreignReturnedAmount': 0.0,
+    },
     'paymentMode': paymentMode,
     'dueDate': dueDate.toIso8601String(),
     'date': timestamp,
@@ -883,6 +1496,9 @@ TransactionResult createTransaction(
         ? 'Partial'
         : 'Due',
     'createdBy': input.actor,
+    if (costAllocations.isNotEmpty) 'costAllocations': costAllocations,
+    if (costOfGoodsSoldAllocations.isNotEmpty)
+      'costOfGoodsSoldCostAllocations': costOfGoodsSoldAllocations,
   };
   records.insert(0, record);
   for (final entry in changes.entries) {
@@ -914,7 +1530,6 @@ TransactionResult createTransaction(
       'user': input.actor,
     });
   }
-  final outstanding = _money(total - paid);
   contact['balance'] = _money(
     _number(contact['balance']) + (isSale ? outstanding : -outstanding),
   );
@@ -923,7 +1538,7 @@ TransactionResult createTransaction(
   if (isSale) {
     _entry(journal, 'Accounts receivable', outstanding, 0);
     _entry(journal, cashAccount, paid, 0);
-    _entry(journal, 'Sales', 0, subtotal);
+    _entry(journal, 'Sales', 0, subtotal, costAllocations: costAllocations);
     _entry(journal, 'GST output CGST', 0, cgst);
     _entry(journal, 'GST output SGST', 0, sgst);
     _entry(journal, 'GST output IGST', 0, igst);
@@ -933,7 +1548,13 @@ TransactionResult createTransaction(
       0,
       _money(tax - cgst - sgst - igst),
     );
-    _entry(journal, 'Cost of goods sold', _money(inventoryCost), 0);
+    _entry(
+      journal,
+      'Cost of goods sold',
+      _money(inventoryCost),
+      0,
+      costAllocations: costOfGoodsSoldAllocations,
+    );
     _entry(journal, 'Inventory', 0, _money(inventoryCost));
   } else {
     _entry(journal, 'Inventory', subtotal, 0);
@@ -967,6 +1588,11 @@ TransactionResult createTransaction(
       'contact': contact['name'],
       'type': isSale ? 'Received' : 'Paid',
       'amount': paid,
+      if (voucherCode != baseCode) ...{
+        'currency': voucherCode,
+        'exchangeRate': voucherRate,
+        'foreignAmount': foreignPaid,
+      },
       'date': timestamp,
       'sourceDocumentId': record['id'],
       'embeddedInDocumentJournal': true,
@@ -1053,6 +1679,15 @@ TransactionResult createReturn({
   var cgst = 0.0;
   var sgst = 0.0;
   var igst = 0.0;
+  final returnCurrency = '${original['currency'] ?? ''}'.toUpperCase();
+  final isForeignReturn =
+      returnCurrency.isNotEmpty && returnCurrency != baseCurrencyCode(data);
+  final returnRate = _number(original['exchangeRate']);
+  var foreignReturnSubtotal = 0.0;
+  var foreignReturnTax = 0.0;
+  var foreignReturnCgst = 0.0;
+  var foreignReturnSgst = 0.0;
+  var foreignReturnIgst = 0.0;
   final timestamp = createdAt.toIso8601String();
   for (final item in items) {
     final id = '${item['productId']}';
@@ -1106,6 +1741,37 @@ TransactionResult createReturn({
         : 0.0;
     final lineIgst = taxType == 'Inter-state' ? lineTax : 0.0;
     final lineAmount = _money(taxable + lineTax);
+    final foreignUnitPrice = _number(item['foreignUnitPrice']);
+    final originalForeignGross = _number(item['quantity']) * foreignUnitPrice;
+    final foreignDiscount = originalForeignGross <= 0
+        ? 0.0
+        : roundForeignAmount(
+            _number(item['foreignDiscount']) *
+                quantity /
+                _number(item['quantity']),
+            returnCurrency,
+          );
+    final foreignTaxable = isForeignReturn
+        ? roundForeignAmount(
+            quantity * foreignUnitPrice - foreignDiscount,
+            returnCurrency,
+          )
+        : 0.0;
+    final foreignLineTax = isForeignReturn
+        ? roundForeignAmount(
+            foreignTaxable * _number(item['taxRate']) / 100,
+            returnCurrency,
+          )
+        : 0.0;
+    final foreignLineCgst = isForeignReturn && taxType == 'Intra-state'
+        ? roundForeignAmount(foreignLineTax / 2, returnCurrency)
+        : 0.0;
+    final foreignLineSgst = isForeignReturn && taxType == 'Intra-state'
+        ? roundForeignAmount(foreignLineTax - foreignLineCgst, returnCurrency)
+        : 0.0;
+    final foreignLineIgst = isForeignReturn && taxType == 'Inter-state'
+        ? foreignLineTax
+        : 0.0;
     returnLines.add({
       'productId': id,
       'product': item['product'],
@@ -1123,12 +1789,32 @@ TransactionResult createReturn({
       'taxable': taxable,
       'tax': lineTax,
       'amount': lineAmount,
+      if (isForeignReturn) ...{
+        'currency': returnCurrency,
+        'exchangeRate': returnRate,
+        'foreignUnitPrice': foreignUnitPrice,
+        'foreignDiscount': foreignDiscount,
+        'foreignTaxable': foreignTaxable,
+        'foreignTax': foreignLineTax,
+        'foreignAmount': roundForeignAmount(
+          foreignTaxable + foreignLineTax,
+          returnCurrency,
+        ),
+        'foreignCgst': foreignLineCgst,
+        'foreignSgst': foreignLineSgst,
+        'foreignIgst': foreignLineIgst,
+      },
     });
     amount += lineAmount;
     tax += lineTax;
     cgst += lineCgst;
     sgst += lineSgst;
     igst += lineIgst;
+    foreignReturnSubtotal += foreignTaxable;
+    foreignReturnTax += foreignLineTax;
+    foreignReturnCgst += foreignLineCgst;
+    foreignReturnSgst += foreignLineSgst;
+    foreignReturnIgst += foreignLineIgst;
     final before = _number(product['stock']);
     final after = _money(before + (isSale ? quantity : -quantity));
     if (!isSale && after < 0) {
@@ -1188,6 +1874,22 @@ TransactionResult createReturn({
     'kind': kind,
     'items': returnLines,
     'amount': amount,
+    if (isForeignReturn) ...{
+      'currency': returnCurrency,
+      'exchangeRate': returnRate,
+      'foreignSubtotal': roundForeignAmount(
+        foreignReturnSubtotal,
+        returnCurrency,
+      ),
+      'foreignTax': roundForeignAmount(foreignReturnTax, returnCurrency),
+      'foreignCgst': roundForeignAmount(foreignReturnCgst, returnCurrency),
+      'foreignSgst': roundForeignAmount(foreignReturnSgst, returnCurrency),
+      'foreignIgst': roundForeignAmount(foreignReturnIgst, returnCurrency),
+      'foreignAmount': roundForeignAmount(
+        foreignReturnSubtotal + foreignReturnTax,
+        returnCurrency,
+      ),
+    },
     'tax': _money(tax),
     'cgst': _money(cgst),
     'sgst': _money(sgst),
@@ -1199,18 +1901,66 @@ TransactionResult createReturn({
   final openBalanceBeforeReturn =
       (_number(original['amount']) -
               _number(original['returnedAmount']) -
-              _number(original['paid']))
+              _number(original['paid']) +
+              _number(original['fxUnrealizedAdjustment']))
           .clamp(0, double.infinity)
           .toDouble();
   final returnAppliedToOpenBalance = amount < openBalanceBeforeReturn
       ? amount
       : openBalanceBeforeReturn;
   final returnAdvance = _money(amount - returnAppliedToOpenBalance);
+  var fxUnwind = 0.0;
   original['returnedAmount'] = _money(
     _number(original['returnedAmount']) + amount,
   );
+  if (isForeignReturn) {
+    final returnedForeign = roundForeignAmount(
+      foreignReturnSubtotal + foreignReturnTax,
+      returnCurrency,
+    );
+    final foreignOutstandingBeforeReturn = roundForeignAmount(
+      _number(original['foreignAmount']) -
+          _number(original['foreignReturnedAmount']) -
+          _number(original['foreignPaid']),
+      returnCurrency,
+    ).clamp(0, double.infinity).toDouble();
+    if (foreignOutstandingBeforeReturn > 0) {
+      final returnedAgainstOpen =
+          returnedForeign < foreignOutstandingBeforeReturn
+          ? returnedForeign
+          : foreignOutstandingBeforeReturn;
+      fxUnwind = _money(
+        _number(original['fxUnrealizedAdjustment']) *
+            returnedAgainstOpen /
+            foreignOutstandingBeforeReturn,
+      );
+      original['fxUnrealizedAdjustment'] = _money(
+        _number(original['fxUnrealizedAdjustment']) - fxUnwind,
+      );
+      if (fxUnwind != 0) {
+        final history = (original['fxAdjustmentHistory'] as List? ?? const [])
+            .whereType<Map>()
+            .map((row) => Map<String, dynamic>.from(row))
+            .toList();
+        history.add({
+          'date': timestamp,
+          'adjustment': -fxUnwind,
+          'type': 'returnUnwind',
+          'reference': number,
+        });
+        original['fxAdjustmentHistory'] = history;
+      }
+    }
+    entry['foreignAmount'] = returnedForeign;
+    original['foreignReturnedAmount'] = roundForeignAmount(
+      _number(original['foreignReturnedAmount']) + returnedForeign,
+      returnCurrency,
+    );
+  }
   final billAfterReturns =
-      (_number(original['amount']) - _number(original['returnedAmount']))
+      (_number(original['amount']) -
+              _number(original['returnedAmount']) +
+              _number(original['fxUnrealizedAdjustment']))
           .clamp(0, double.infinity)
           .toDouble();
   original['status'] = billAfterReturns == 0
@@ -1221,11 +1971,28 @@ TransactionResult createReturn({
       ? 'Partial'
       : 'Due';
   contact['balance'] = _money(
-    _number(contact['balance']) + (isSale ? -amount : amount),
+    _number(contact['balance']) +
+        (isSale ? -amount - fxUnwind : amount + fxUnwind),
   );
   final journal = <Map<String, dynamic>>[];
   if (isSale) {
-    _entry(journal, 'Sales returns', amount - _money(tax), 0);
+    final returnSalesAllocations = scaleCostAllocations(
+      (original['costAllocations'] as List? ?? const []),
+      targetAmount: amount - _money(tax),
+    );
+    final returnCogsAllocations = scaleCostAllocations(
+      (original['costOfGoodsSoldCostAllocations'] as List? ?? const []),
+      targetAmount: returnedCost,
+    );
+    entry['costAllocations'] = returnSalesAllocations;
+    entry['costOfGoodsSoldCostAllocations'] = returnCogsAllocations;
+    _entry(
+      journal,
+      'Sales returns',
+      amount - _money(tax),
+      0,
+      costAllocations: returnSalesAllocations,
+    );
     _entry(journal, 'GST output CGST', _money(cgst), 0);
     _entry(journal, 'GST output SGST', _money(sgst), 0);
     _entry(journal, 'GST output IGST', _money(igst), 0);
@@ -1238,7 +2005,13 @@ TransactionResult createReturn({
     _entry(journal, 'Accounts receivable', 0, returnAppliedToOpenBalance);
     _entry(journal, 'Customer advances', 0, returnAdvance);
     _entry(journal, 'Inventory', _money(returnedCost), 0);
-    _entry(journal, 'Cost of goods sold', 0, _money(returnedCost));
+    _entry(
+      journal,
+      'Cost of goods sold',
+      0,
+      _money(returnedCost),
+      costAllocations: returnCogsAllocations,
+    );
   } else {
     final purchaseReturnNet = _money(amount - tax);
     final priceVariance = _money(
@@ -1262,6 +2035,23 @@ TransactionResult createReturn({
       0,
       _money(tax - cgst - sgst - igst),
     );
+  }
+  if (fxUnwind > 0) {
+    if (isSale) {
+      _entry(journal, 'Foreign exchange gain', fxUnwind, 0);
+      _entry(journal, 'Accounts receivable', 0, fxUnwind);
+    } else {
+      _entry(journal, 'Accounts payable', fxUnwind, 0);
+      _entry(journal, 'Foreign exchange loss', 0, fxUnwind);
+    }
+  } else if (fxUnwind < 0) {
+    if (isSale) {
+      _entry(journal, 'Accounts receivable', -fxUnwind, 0);
+      _entry(journal, 'Foreign exchange loss', 0, -fxUnwind);
+    } else {
+      _entry(journal, 'Foreign exchange gain', -fxUnwind, 0);
+      _entry(journal, 'Accounts payable', 0, -fxUnwind);
+    }
   }
   (data['journals'] as List).insert(
     0,
@@ -1307,6 +2097,8 @@ void _ensureCollections(Map<String, dynamic> data) {
     'journals',
     'returns',
     'payments',
+    'interestCharges',
+    'interestLedgerCharges',
     'audit',
   ]) {
     data.putIfAbsent(key, () => <dynamic>[]);
@@ -1315,12 +2107,20 @@ void _ensureCollections(Map<String, dynamic> data) {
 
 double _number(dynamic value) =>
     value is num ? value.toDouble() : double.tryParse('$value') ?? 0;
+
+double _openBaseAmount(Map invoice) => _money(
+  _number(invoice['amount']) -
+      _number(invoice['returnedAmount']) -
+      _number(invoice['paid']) +
+      _number(invoice['fxUnrealizedAdjustment']),
+).clamp(0, double.infinity).toDouble();
 double _money(double value) => (value * 100).roundToDouble() / 100;
 String _numberText(double value) =>
     value.toStringAsFixed(value == value.roundToDouble() ? 0 : 2);
 String _cashAccount(String mode) => switch (mode.toLowerCase()) {
   'bank' => 'Bank',
   'upi' => 'Bank',
+  'cheque' => 'Bank',
   'credit' => 'Accounts receivable',
   _ => 'Cash',
 };
@@ -1328,13 +2128,15 @@ void _entry(
   List<Map<String, dynamic>> entries,
   String account,
   double debit,
-  double credit,
-) {
+  double credit, {
+  List<Map<String, dynamic>> costAllocations = const [],
+}) {
   if (debit == 0 && credit == 0) return;
   entries.add({
     'account': account,
     'debit': _money(debit),
     'credit': _money(credit),
+    if (costAllocations.isNotEmpty) 'costAllocations': costAllocations,
   });
 }
 

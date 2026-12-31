@@ -71,6 +71,7 @@ List<List<String>> parseTallyMasterRows(
       'GST state',
       'Opening balance',
       'Opening balance side',
+      'Credit limit',
     ],
   ];
   for (final ledger in _elements(document, 'LEDGER')) {
@@ -104,6 +105,7 @@ List<List<String>> parseTallyMasterRows(
       _stateCode(state),
       openingBalance.isValid ? _format(openingBalance.amount) : '',
       openingBalance.side,
+      _text(ledger, 'CREDITLIMIT'),
     ]);
   }
   return rows;

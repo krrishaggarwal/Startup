@@ -1,3 +1,5 @@
+import 'foreign_exchange.dart';
+
 /// A scheduled occurrence completes only after each eligible recipient is
 /// queued or otherwise handled. Skipped recipients keep the occurrence
 /// pending so it can be retried after their details are corrected.
@@ -81,12 +83,7 @@ double overdueBalanceForContact(
             DateTime(due.year, due.month, due.day).isBefore(today);
       })
       .fold<double>(0, (sum, invoice) {
-        final open =
-            (_number(invoice['amount']) -
-                    _number(invoice['returnedAmount']) -
-                    _number(invoice['paid']))
-                .clamp(0, double.infinity)
-                .toDouble();
+        final open = baseInvoiceOutstanding(invoice);
         return sum + open;
       });
 }
@@ -114,3 +111,4 @@ String isoWeekKey(DateTime date) {
 double _number(dynamic value) => value is num
     ? value.toDouble()
     : double.tryParse(value?.toString() ?? '') ?? 0;
+

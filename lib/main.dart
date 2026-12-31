@@ -22,8 +22,13 @@ import 'core/audit_changes.dart';
 import 'core/access.dart';
 import 'core/contact_history.dart';
 import 'core/contact_balances.dart';
+import 'core/credit_limits.dart';
+import 'core/interest_calculations.dart';
+import 'core/foreign_exchange.dart';
+import 'core/foreign_exchange_revaluation.dart';
 import 'core/catalog_safety.dart';
 import 'core/security.dart';
+import 'core/scenarios.dart';
 import 'core/transactions.dart';
 import 'core/insights.dart';
 import 'core/whatsapp.dart';
@@ -31,6 +36,7 @@ import 'core/whatsapp_messages.dart';
 import 'core/whatsapp_queue.dart';
 import 'core/ai_analytics.dart';
 import 'core/invoice_pdf.dart';
+import 'core/cheque_printing.dart';
 import 'core/einvoice.dart';
 import 'core/ewaybill.dart';
 import 'core/ewaybill_response.dart';
@@ -46,6 +52,7 @@ import 'core/tally_live_import.dart';
 import 'core/tally_odbc.dart';
 import 'core/reminder_schedule.dart';
 import 'core/accounting.dart';
+import 'core/budgets.dart';
 import 'core/bank_reconciliation.dart';
 import 'core/orders.dart';
 import 'core/report_export.dart';
@@ -340,11 +347,18 @@ class _AppHomeState extends ConsumerState<AppHome> {
       'orders',
       'expenses',
       'payments',
+      'interestCharges',
+      'interestLedgerCharges',
       'audit',
       'stockMovements',
       'journals',
       'returns',
       'bankStatementRows',
+      'costCategories',
+      'costCenters',
+      'budgets',
+      'scenarios',
+      'scenarioVouchers',
       'settings',
       'whatsappQueue',
       'chartOfAccounts',
@@ -952,6 +966,2678 @@ class _AppHomeState extends ConsumerState<AppHome> {
       draft,
       action: 'Chart account added',
       detail: '$name · ${values['type']}',
+    );
+  }
+
+  Future<void> _manageCostCentres() async {
+    if (!_can('settings')) {
+      _notice('Your account cannot manage cost centres.');
+      return;
+    }
+    while (mounted) {
+      if (!mounted) return;
+      final categories = (data['costCategories'] as List? ?? const [])
+          .whereType<Map>()
+          .toList();
+      final centres = (data['costCenters'] as List? ?? const [])
+          .whereType<Map>()
+          .toList();
+      final categoryNames = {
+        for (final category in categories)
+          '${category['id']}': '${category['name']}',
+      };
+      final action = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Cost centres and categories'),
+          content: SizedBox(
+            width: 520,
+            height: 480,
+            child: ListView(
+              children: [
+                Text(
+                  'Cost categories',
+                  style: Theme.of(ctx).textTheme.titleSmall,
+                ),
+                for (final category in categories)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text('${category['name']}'),
+                    subtitle: Text(
+                      '${centres.where((centre) => centre['categoryId'] == category['id']).length} cost centres',
+                    ),
+                    trailing: IconButton(
+                      tooltip: 'Edit category',
+                      onPressed: () =>
+                          Navigator.pop(ctx, 'category:${category['id']}'),
+                      icon: const Icon(Icons.edit_outlined),
+                    ),
+                    onTap: () =>
+                        Navigator.pop(ctx, 'category:${category['id']}'),
+                  ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: OutlinedButton.icon(
+                    onPressed: () => Navigator.pop(ctx, 'addCategory'),
+                    icon: const Icon(Icons.add),
+                    label: const Text('Add category'),
+                  ),
+                ),
+                const Divider(height: 24),
+                Text('Cost centres', style: Theme.of(ctx).textTheme.titleSmall),
+                if (centres.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 10),
+                    child: Text(
+                      'Add a category, then create its cost centres.',
+                    ),
+                  ),
+                for (final centre in centres)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text('${centre['name']}'),
+                    subtitle: Text(
+                      '${categoryNames['${centre['categoryId']}'] ?? 'Category missing'} · ${centre['active'] == false ? 'Inactive' : 'Active'}',
+                    ),
+                    leading: IconButton(
+                      tooltip: centre['active'] == false
+                          ? 'Activate centre'
+                          : 'Deactivate centre',
+                      onPressed: () =>
+                          Navigator.pop(ctx, 'toggleCentre:${centre['id']}'),
+                      icon: Icon(
+                        centre['active'] == false
+                            ? Icons.toggle_off_outlined
+                            : Icons.toggle_on_outlined,
+                      ),
+                    ),
+                    trailing: IconButton(
+                      tooltip: 'Edit centre',
+                      onPressed: () =>
+                          Navigator.pop(ctx, 'centre:${centre['id']}'),
+                      icon: const Icon(Icons.edit_outlined),
+                    ),
+                    onTap: () => Navigator.pop(ctx, 'centre:${centre['id']}'),
+                  ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: OutlinedButton.icon(
+                    onPressed: categories.isEmpty
+                        ? null
+                        : () => Navigator.pop(ctx, 'addCentre'),
+                    icon: const Icon(Icons.add),
+                    label: const Text('Add cost centre'),
+                  ),
+                ),
+                const Padding(
+                  padding: EdgeInsets.only(top: 8),
+                  child: Text(
+                    'Inactive centres remain in past reports and cannot receive new allocations.',
+                    style: TextStyle(color: muted, fontSize: 12),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, 'done'),
+              child: const Text('Done'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || action == null || action == 'done') return;
+      if (action == 'addCategory') {
+        await _editCostCategory();
+      } else if (action.startsWith('category:')) {
+        await _editCostCategory(action.substring('category:'.length));
+      } else if (action == 'addCentre') {
+        await _editCostCentre();
+      } else if (action.startsWith('centre:')) {
+        await _editCostCentre(action.substring('centre:'.length));
+      } else if (action.startsWith('toggleCentre:')) {
+        await _toggleCostCentre(action.substring('toggleCentre:'.length));
+      }
+    }
+  }
+
+  Future<void> _editCostCategory([String? id]) async {
+    final existing = (data['costCategories'] as List? ?? const [])
+        .whereType<Map>()
+        .where((category) => '${category['id']}' == id)
+        .firstOrNull;
+    final values = await _fieldsDialog(
+      existing == null ? 'Add cost category' : 'Edit cost category',
+      [('name', 'Category name')],
+      initial: existing,
+    );
+    if (values == null) return;
+    final name = values['name']!.trim();
+    final categories = (data['costCategories'] as List? ?? const [])
+        .whereType<Map>();
+    if (name.isEmpty ||
+        categories.any(
+          (category) =>
+              '${category['id']}' != id &&
+              '${category['name']}'.trim().toLowerCase() == name.toLowerCase(),
+        )) {
+      _notice('Enter a unique cost category name.');
+      return;
+    }
+    final draft = _draft();
+    final records = draft['costCategories'] as List;
+    if (existing == null) {
+      records.add({
+        'id': _id(),
+        'name': name,
+        'createdAt': DateTime.now().toIso8601String(),
+      });
+    } else {
+      final updated = records.firstWhere((row) => row['id'] == id);
+      updated['name'] = name;
+    }
+    await _commit(
+      draft,
+      action: existing == null ? 'Cost category added' : 'Cost category edited',
+      detail: name,
+    );
+  }
+
+  Future<void> _editCostCentre([String? id]) async {
+    final categories = (data['costCategories'] as List? ?? const [])
+        .whereType<Map>()
+        .toList();
+    if (categories.isEmpty) {
+      _notice('Add a cost category first.');
+      return;
+    }
+    final existing = (data['costCenters'] as List? ?? const [])
+        .whereType<Map>()
+        .where((centre) => '${centre['id']}' == id)
+        .firstOrNull;
+    final name = TextEditingController(text: '${existing?['name'] ?? ''}');
+    var categoryId =
+        categories.any(
+          (category) => '${category['id']}' == '${existing?['categoryId']}',
+        )
+        ? '${existing?['categoryId']}'
+        : '${categories.first['id']}';
+    final values = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, refresh) => AlertDialog(
+          title: Text(
+            existing == null ? 'Add cost centre' : 'Edit cost centre',
+          ),
+          content: SizedBox(
+            width: 420,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: name,
+                  decoration: const InputDecoration(labelText: 'Centre name'),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: categoryId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Category'),
+                  items: categories
+                      .map(
+                        (category) => DropdownMenuItem(
+                          value: '${category['id']}',
+                          child: Text('${category['name']}'),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (value) =>
+                      refresh(() => categoryId = value ?? categoryId),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, {
+                'name': name.text.trim(),
+                'categoryId': categoryId,
+              }),
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    name.dispose();
+    if (values == null) return;
+    final cleanName = values['name'] ?? '';
+    final centreRecords = (data['costCenters'] as List? ?? const [])
+        .whereType<Map>();
+    if (cleanName.isEmpty ||
+        centreRecords.any(
+          (centre) =>
+              '${centre['id']}' != id &&
+              '${centre['categoryId']}' == values['categoryId'] &&
+              '${centre['name']}'.trim().toLowerCase() ==
+                  cleanName.toLowerCase(),
+        )) {
+      _notice('Enter a unique cost centre name within this category.');
+      return;
+    }
+    final draft = _draft();
+    final records = draft['costCenters'] as List;
+    if (existing == null) {
+      records.add({
+        'id': _id(),
+        'name': cleanName,
+        'categoryId': values['categoryId'],
+        'active': true,
+        'createdAt': DateTime.now().toIso8601String(),
+      });
+    } else {
+      final updated = records.firstWhere((row) => row['id'] == id);
+      updated['name'] = cleanName;
+      updated['categoryId'] = values['categoryId'];
+    }
+    await _commit(
+      draft,
+      action: existing == null ? 'Cost centre added' : 'Cost centre edited',
+      detail:
+          '$cleanName · ${categories.firstWhere((category) => '${category['id']}' == values['categoryId'])['name']}',
+    );
+  }
+
+  Future<void> _toggleCostCentre(String id) async {
+    final draft = _draft();
+    final centre = (draft['costCenters'] as List).firstWhere(
+      (row) => row['id'] == id,
+    );
+    final active = centre['active'] == false;
+    centre['active'] = active;
+    await _commit(
+      draft,
+      action: active ? 'Cost centre activated' : 'Cost centre deactivated',
+      detail: '${centre['name']}',
+    );
+  }
+
+  Future<List<Map<String, dynamic>>?> _chooseCostAllocations({
+    required double total,
+    required String title,
+  }) async {
+    if (!total.isFinite || total <= 0) return <Map<String, dynamic>>[];
+    final categories = (data['costCategories'] as List? ?? const [])
+        .whereType<Map>()
+        .where((category) => category['active'] != false)
+        .toList();
+    final categoryNames = {
+      for (final category in categories)
+        '${category['id']}': '${category['name']}',
+    };
+    final centres = (data['costCenters'] as List? ?? const [])
+        .whereType<Map>()
+        .where(
+          (centre) =>
+              centre['active'] != false &&
+              categoryNames.containsKey('${centre['categoryId']}'),
+        )
+        .toList();
+    if (centres.isEmpty) return <Map<String, dynamic>>[];
+    final allocations = <Map<String, dynamic>>[
+      {'centerId': '${centres.first['id']}', 'amount': TextEditingController()},
+    ];
+    double allocatedAmount() => allocations.fold<double>(
+      0,
+      (sum, row) =>
+          sum +
+          (double.tryParse((row['amount'] as TextEditingController).text) ?? 0),
+    );
+    String error = '';
+    final result = await showDialog<List<Map<String, dynamic>>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, refresh) => AlertDialog(
+          title: Text(title),
+          content: SizedBox(
+            width: 560,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Allocate ${_money(total)} across cost centres. You can split the amount or skip allocation.',
+                ),
+                const SizedBox(height: 10),
+                Flexible(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      children: [
+                        for (var index = 0; index < allocations.length; index++)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  flex: 3,
+                                  child: DropdownButtonFormField<String>(
+                                    initialValue:
+                                        '${allocations[index]['centerId']}',
+                                    isExpanded: true,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Cost centre',
+                                    ),
+                                    items: centres.map((centre) {
+                                      final category =
+                                          categoryNames['${centre['categoryId']}'] ??
+                                          '';
+                                      return DropdownMenuItem(
+                                        value: '${centre['id']}',
+                                        child: Text(
+                                          '${centre['name']} · $category',
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      );
+                                    }).toList(),
+                                    onChanged: (value) => refresh(() {
+                                      if (value != null) {
+                                        allocations[index]['centerId'] = value;
+                                      }
+                                    }),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: TextField(
+                                    controller:
+                                        allocations[index]['amount']
+                                            as TextEditingController,
+                                    onChanged: (_) => refresh(() {}),
+                                    keyboardType:
+                                        const TextInputType.numberWithOptions(
+                                          decimal: true,
+                                        ),
+                                    decoration: const InputDecoration(
+                                      labelText: 'Amount',
+                                    ),
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: 'Remove allocation',
+                                  onPressed: allocations.length == 1
+                                      ? null
+                                      : () => refresh(() {
+                                          final removed = allocations.removeAt(
+                                            index,
+                                          );
+                                          (removed['amount']
+                                                  as TextEditingController)
+                                              .dispose();
+                                        }),
+                                  icon: const Icon(Icons.remove_circle_outline),
+                                ),
+                              ],
+                            ),
+                          ),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                            onPressed: () => refresh(
+                              () => allocations.add({
+                                'centerId': '${centres.first['id']}',
+                                'amount': TextEditingController(),
+                              }),
+                            ),
+                            icon: const Icon(Icons.add),
+                            label: const Text('Add split'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Text('Remaining ${_money(total - allocatedAmount())}'),
+                ),
+                if (error.isNotEmpty)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      error,
+                      style: TextStyle(color: Theme.of(ctx).colorScheme.error),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, <Map<String, dynamic>>[]),
+              child: const Text('Skip allocation'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final seen = <String>{};
+                final values = <Map<String, dynamic>>[];
+                for (final row in allocations) {
+                  final centerId = '${row['centerId']}';
+                  final amount = double.tryParse(
+                    (row['amount'] as TextEditingController).text.trim(),
+                  );
+                  if (!seen.add(centerId) ||
+                      amount == null ||
+                      !amount.isFinite ||
+                      amount <= 0) {
+                    refresh(
+                      () => error = 'Use unique centres and positive amounts for every split.',
+                    );
+                    return;
+                  }
+                  values.add({'centerId': centerId, 'amount': amount});
+                }
+                final sum = values.fold<double>(
+                  0,
+                  (current, row) => current + (row['amount'] as double),
+                );
+                if ((sum - total).abs() > 0.009) {
+                  refresh(
+                    () => error = 'Allocations must total ${_money(total)}.',
+                  );
+                  return;
+                }
+                Navigator.pop(ctx, values);
+              },
+              child: const Text('Save allocation'),
+            ),
+          ],
+        ),
+      ),
+    );
+    for (final row in allocations) {
+      (row['amount'] as TextEditingController).dispose();
+    }
+    return result;
+  }
+
+  Future<void> _manageBudgets() async {
+    if (!_can('settings')) {
+      _notice('Your account cannot manage budgets.');
+      return;
+    }
+    while (mounted) {
+      if (!mounted) return;
+      final budgets = (data['budgets'] as List? ?? const [])
+          .whereType<Map>()
+          .toList();
+      final centres = (data['costCenters'] as List? ?? const [])
+          .whereType<Map>()
+          .toList();
+      final action = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Budgets'),
+          content: SizedBox(
+            width: 560,
+            height: 460,
+            child: ListView(
+              children: [
+                if (budgets.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 12),
+                    child: Text('No budgets have been saved yet.'),
+                  ),
+                for (final budget in budgets)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text('${budget['name']}'),
+                    subtitle: Text(
+                      '${budget['account']} · ${_money(_number(budget['amount']))} · ${_date('${budget['periodStart']}')} to ${_date('${budget['periodEnd']}')} · ${centres.where((centre) => centre['id'] == budget['costCenterId']).firstOrNull?['name'] ?? 'All centres'} · ${budget['active'] == false ? 'Inactive' : 'Active'}',
+                    ),
+                    leading: IconButton(
+                      tooltip: budget['active'] == false
+                          ? 'Activate budget'
+                          : 'Deactivate budget',
+                      onPressed: () =>
+                          Navigator.pop(ctx, 'toggle:${budget['id']}'),
+                      icon: Icon(
+                        budget['active'] == false
+                            ? Icons.toggle_off_outlined
+                            : Icons.toggle_on_outlined,
+                      ),
+                    ),
+                    trailing: IconButton(
+                      tooltip: 'Edit budget',
+                      onPressed: () =>
+                          Navigator.pop(ctx, 'edit:${budget['id']}'),
+                      icon: const Icon(Icons.edit_outlined),
+                    ),
+                    onTap: () => Navigator.pop(ctx, 'edit:${budget['id']}'),
+                  ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: OutlinedButton.icon(
+                    onPressed: () => Navigator.pop(ctx, 'add'),
+                    icon: const Icon(Icons.add),
+                    label: const Text('Add budget'),
+                  ),
+                ),
+                const Padding(
+                  padding: EdgeInsets.only(top: 8),
+                  child: Text(
+                    'Variance compares posted actuals with an even day-by-day plan for the budget period.',
+                    style: TextStyle(color: muted, fontSize: 12),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, 'done'),
+              child: const Text('Done'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || action == null || action == 'done') return;
+      if (action == 'add') {
+        await _editBudget();
+      } else if (action.startsWith('edit:')) {
+        await _editBudget(action.substring('edit:'.length));
+      } else if (action.startsWith('toggle:')) {
+        await _toggleBudget(action.substring('toggle:'.length));
+      }
+    }
+  }
+
+  Future<void> _editBudget([String? id]) async {
+    final accounts =
+        chartOfAccounts(data).entries
+            .where((entry) => {'Income', 'Expense'}.contains(entry.value))
+            .toList()
+          ..sort((a, b) => a.key.compareTo(b.key));
+    if (accounts.isEmpty) {
+      _notice('Add an income or expense account before creating a budget.');
+      return;
+    }
+    final existing = (data['budgets'] as List? ?? const [])
+        .whereType<Map>()
+        .where((budget) => '${budget['id']}' == id)
+        .firstOrNull;
+    final centers = (data['costCenters'] as List? ?? const [])
+        .whereType<Map>()
+        .toList();
+    final categories = (data['costCategories'] as List? ?? const [])
+        .whereType<Map>()
+        .toList();
+    final categoryNames = {
+      for (final category in categories)
+        '${category['id']}': '${category['name']}',
+    };
+    final name = TextEditingController(text: '${existing?['name'] ?? ''}');
+    final amount = TextEditingController(
+      text: existing == null ? '' : '${existing['amount']}',
+    );
+    var selectedAccount =
+        accounts.any((account) => account.key == existing?['account'])
+        ? '${existing?['account']}'
+        : accounts.first.key;
+    var selectedCenterId =
+        centers.any(
+          (centre) => '${centre['id']}' == '${existing?['costCenterId'] ?? ''}',
+        )
+        ? '${existing?['costCenterId'] ?? ''}'
+        : '';
+    var periodStart =
+        DateTime.tryParse('${existing?['periodStart'] ?? ''}') ??
+        DateTime(DateTime.now().year, DateTime.now().month, 1);
+    var periodEnd =
+        DateTime.tryParse('${existing?['periodEnd'] ?? ''}') ??
+        DateTime(DateTime.now().year, DateTime.now().month + 1, 0);
+    final result = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, refresh) => AlertDialog(
+          title: Text(existing == null ? 'Add budget' : 'Edit budget'),
+          content: SizedBox(
+            width: 470,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: name,
+                    decoration: const InputDecoration(labelText: 'Budget name'),
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    initialValue: selectedAccount,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Income or expense account',
+                    ),
+                    items: accounts
+                        .map(
+                          (entry) => DropdownMenuItem(
+                            value: entry.key,
+                            child: Text('${entry.key} · ${entry.value}'),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (value) => refresh(
+                      () => selectedAccount = value ?? selectedAccount,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    initialValue: selectedCenterId,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Cost centre'),
+                    items: [
+                      const DropdownMenuItem(
+                        value: '',
+                        child: Text('All centres'),
+                      ),
+                      ...centers.map((centre) {
+                        final category =
+                            categoryNames['${centre['categoryId']}'] ??
+                            'Category missing';
+                        final inactive =
+                            centre['active'] == false ||
+                            !categoryNames.containsKey(
+                              '${centre['categoryId']}',
+                            );
+                        return DropdownMenuItem(
+                          value: '${centre['id']}',
+                          child: Text(
+                            '${centre['name']} · $category${inactive ? ' · inactive' : ''}',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        );
+                      }),
+                    ],
+                    onChanged: (value) =>
+                        refresh(() => selectedCenterId = value ?? ''),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: amount,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(
+                      labelText: 'Budget amount (₹)',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () async {
+                            final selected = await showDatePicker(
+                              context: ctx,
+                              initialDate: periodStart,
+                              firstDate: DateTime(1900),
+                              lastDate: DateTime(2100),
+                            );
+                            if (selected != null) {
+                              refresh(() => periodStart = selected);
+                            }
+                          },
+                          child: Text(
+                            'From ${_date(periodStart.toIso8601String())}',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () async {
+                            final selected = await showDatePicker(
+                              context: ctx,
+                              initialDate: periodEnd.isBefore(periodStart)
+                                  ? periodStart
+                                  : periodEnd,
+                              firstDate: DateTime(1900),
+                              lastDate: DateTime(2100),
+                            );
+                            if (selected != null) {
+                              refresh(() => periodEnd = selected);
+                            }
+                          },
+                          child: Text(
+                            'Through ${_date(periodEnd.toIso8601String())}',
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const Padding(
+                    padding: EdgeInsets.only(top: 8),
+                    child: Text(
+                      'Budgets can cover any date period. Cost-centre budgets include only entries allocated to that centre.',
+                      style: TextStyle(color: muted, fontSize: 12),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, {
+                'name': name.text.trim(),
+                'account': selectedAccount,
+                'costCenterId': selectedCenterId,
+                'amount': double.tryParse(amount.text.trim()) ?? double.nan,
+                'periodStart': periodStart,
+                'periodEnd': periodEnd,
+              }),
+              child: const Text('Save budget'),
+            ),
+          ],
+        ),
+      ),
+    );
+    name.dispose();
+    amount.dispose();
+    if (result == null || !mounted) return;
+    try {
+      final updated = buildBudget(
+        data: data,
+        name: '${result['name']}',
+        account: '${result['account']}',
+        periodStart: result['periodStart'] as DateTime,
+        periodEnd: result['periodEnd'] as DateTime,
+        amount: result['amount'] as double,
+        costCenterId: '${result['costCenterId']}',
+        id: id ?? _id(),
+        excludeId: id,
+      );
+      updated['active'] = existing?['active'] != false;
+      final draft = _draft();
+      final records = draft['budgets'] as List;
+      final index = records.indexWhere((budget) => budget['id'] == id);
+      updated['createdAt'] =
+          existing?['createdAt'] ?? DateTime.now().toIso8601String();
+      updated['updatedAt'] = DateTime.now().toIso8601String();
+      if (index < 0) {
+        records.insert(0, updated);
+      } else {
+        records[index] = updated;
+      }
+      await _commit(
+        draft,
+        action: existing == null ? 'Budget added' : 'Budget edited',
+        detail:
+            '${updated['name']} · ${updated['account']} · ${_money(_number(updated['amount']))}',
+      );
+    } on FormatException catch (error) {
+      _notice(error.message);
+    }
+  }
+
+  Future<void> _toggleBudget(String id) async {
+    final draft = _draft();
+    final budget = (draft['budgets'] as List).firstWhere(
+      (record) => record['id'] == id,
+    );
+    final active = budget['active'] == false;
+    budget['active'] = active;
+    budget['updatedAt'] = DateTime.now().toIso8601String();
+    await _commit(
+      draft,
+      action: active ? 'Budget activated' : 'Budget deactivated',
+      detail: '${budget['name']}',
+    );
+  }
+
+  Future<void> _manageScenarios() async {
+    if (!_can('settings')) {
+      _notice('Your account cannot manage scenarios.');
+      return;
+    }
+    while (mounted) {
+      if (!mounted) return;
+      final scenarios = (data['scenarios'] as List? ?? const [])
+          .whereType<Map>()
+          .toList();
+      final action = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Scenario planning'),
+          content: SizedBox(
+            width: 650,
+            height: 460,
+            child: ListView(
+              children: [
+                if (scenarios.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 12),
+                    child: Text('No scenarios have been saved yet.'),
+                  ),
+                for (final scenario in scenarios)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: IconButton(
+                      tooltip: scenario['active'] == false
+                          ? 'Activate scenario'
+                          : 'Deactivate scenario',
+                      onPressed: () =>
+                          Navigator.pop(ctx, 'toggle:${scenario['id']}'),
+                      icon: Icon(
+                        scenario['active'] == false
+                            ? Icons.toggle_off_outlined
+                            : Icons.toggle_on_outlined,
+                      ),
+                    ),
+                    title: Text('${scenario['name']}'),
+                    subtitle: Text(
+                      '${scenario['includeActuals'] == false ? 'Projection only' : 'Include actuals'} · ${(scenario['includedVoucherTypes'] as List? ?? const []).join(', ')} · ${(data['scenarioVouchers'] as List? ?? const []).where((voucher) => voucher is Map && voucher['scenarioId'] == scenario['id'] && voucher['active'] != false).length} active entries',
+                    ),
+                    trailing: Wrap(
+                      spacing: 4,
+                      children: [
+                        IconButton(
+                          tooltip: 'Scenario entries',
+                          onPressed: () =>
+                              Navigator.pop(ctx, 'vouchers:${scenario['id']}'),
+                          icon: const Icon(Icons.receipt_long_outlined),
+                        ),
+                        IconButton(
+                          tooltip: 'Edit scenario',
+                          onPressed: () =>
+                              Navigator.pop(ctx, 'edit:${scenario['id']}'),
+                          icon: const Icon(Icons.edit_outlined),
+                        ),
+                      ],
+                    ),
+                    onTap: () =>
+                        Navigator.pop(ctx, 'vouchers:${scenario['id']}'),
+                  ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: OutlinedButton.icon(
+                    onPressed: () => Navigator.pop(ctx, 'add'),
+                    icon: const Icon(Icons.add),
+                    label: const Text('Create scenario'),
+                  ),
+                ),
+                const Padding(
+                  padding: EdgeInsets.only(top: 8),
+                  child: Text(
+                    'Optional, memorandum, and reversing vouchers are stored separately and do not change actual books.',
+                    style: TextStyle(color: muted, fontSize: 12),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, 'done'),
+              child: const Text('Done'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || action == null || action == 'done') return;
+      if (action == 'add') {
+        await _editScenario();
+      } else if (action.startsWith('edit:')) {
+        await _editScenario(action.substring('edit:'.length));
+      } else if (action.startsWith('toggle:')) {
+        await _toggleScenario(action.substring('toggle:'.length));
+      } else if (action.startsWith('vouchers:')) {
+        await _manageScenarioVouchers(action.substring('vouchers:'.length));
+      }
+    }
+  }
+
+  Future<void> _editScenario([String? id]) async {
+    final existing = (data['scenarios'] as List? ?? const [])
+        .whereType<Map>()
+        .where((scenario) => '${scenario['id'] ?? ''}' == (id ?? ''))
+        .firstOrNull;
+    final name = TextEditingController(text: '${existing?['name'] ?? ''}');
+    var includeActuals = existing?['includeActuals'] != false;
+    final includedTypes =
+        (existing?['includedVoucherTypes'] as List? ?? scenarioVoucherTypes)
+            .map((type) => '$type')
+            .toSet();
+    final result = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, refresh) => AlertDialog(
+          title: Text(existing == null ? 'Create scenario' : 'Edit scenario'),
+          content: SizedBox(
+            width: 480,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: name,
+                    decoration: const InputDecoration(
+                      labelText: 'Scenario name',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: includeActuals,
+                    title: const Text('Include actual books'),
+                    subtitle: const Text(
+                      'Show saved accounting entries together with scenario entries.',
+                    ),
+                    onChanged: (value) =>
+                        refresh(() => includeActuals = value ?? true),
+                  ),
+                  const Align(
+                    alignment: Alignment.centerLeft,
+                    child: Padding(
+                      padding: EdgeInsets.only(top: 8, bottom: 4),
+                      child: Text('Include these voucher types'),
+                    ),
+                  ),
+                  for (final type in scenarioVoucherTypes)
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: includedTypes.contains(type),
+                      title: Text(type),
+                      onChanged: (value) => refresh(() {
+                        if (value == true) {
+                          includedTypes.add(type);
+                        } else {
+                          includedTypes.remove(type);
+                        }
+                      }),
+                    ),
+                  const Padding(
+                    padding: EdgeInsets.only(top: 8),
+                    child: Text(
+                      'Only selected types appear in projected reports. Reversing journals cancel on the day after their applicable-through date.',
+                      style: TextStyle(color: muted, fontSize: 12),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, {
+                'name': name.text,
+                'includeActuals': includeActuals,
+                'includedVoucherTypes': includedTypes.toList(),
+              }),
+              child: const Text('Save scenario'),
+            ),
+          ],
+        ),
+      ),
+    );
+    name.dispose();
+    if (result == null || !mounted) return;
+    try {
+      final updated = buildScenario(
+        data: data,
+        name: '${result['name']}',
+        includeActuals: result['includeActuals'] as bool,
+        includedVoucherTypes: (result['includedVoucherTypes'] as List)
+            .map((type) => '$type')
+            .toList(),
+        id: id ?? _id(),
+        excludeId: id,
+      );
+      updated['active'] = existing?['active'] != false;
+      updated['createdAt'] =
+          existing?['createdAt'] ?? DateTime.now().toIso8601String();
+      updated['updatedAt'] = DateTime.now().toIso8601String();
+      final draft = _draft();
+      final records = draft['scenarios'] as List;
+      final index = records.indexWhere((scenario) => scenario['id'] == id);
+      if (index < 0) {
+        records.insert(0, updated);
+      } else {
+        records[index] = updated;
+      }
+      await _commit(
+        draft,
+        action: existing == null ? 'Scenario created' : 'Scenario edited',
+        detail:
+            '${updated['name']} · ${(updated['includedVoucherTypes'] as List).join(', ')}',
+      );
+    } on FormatException catch (error) {
+      _notice(error.message);
+    }
+  }
+
+  Future<void> _toggleScenario(String id) async {
+    final draft = _draft();
+    final scenario = (draft['scenarios'] as List).firstWhere(
+      (record) => record['id'] == id,
+    );
+    final active = scenario['active'] == false;
+    scenario['active'] = active;
+    scenario['updatedAt'] = DateTime.now().toIso8601String();
+    await _commit(
+      draft,
+      action: active ? 'Scenario activated' : 'Scenario deactivated',
+      detail: '${scenario['name']}',
+    );
+  }
+
+  Future<void> _manageScenarioVouchers(String scenarioId) async {
+    if (!_can('settings')) {
+      _notice('Your account cannot manage scenario entries.');
+      return;
+    }
+    while (mounted) {
+      if (!mounted) return;
+      final scenario = (data['scenarios'] as List? ?? const [])
+          .whereType<Map>()
+          .where((record) => '${record['id']}' == scenarioId)
+          .firstOrNull;
+      if (scenario == null) return;
+      final vouchers = (data['scenarioVouchers'] as List? ?? const [])
+          .whereType<Map>()
+          .where((voucher) => '${voucher['scenarioId']}' == scenarioId)
+          .toList();
+      final action = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('${scenario['name']} · entries'),
+          content: SizedBox(
+            width: 620,
+            height: 430,
+            child: ListView(
+              children: [
+                if (scenario['active'] == false)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 8),
+                    child: Text(
+                      'Activate this scenario before adding entries.',
+                    ),
+                  ),
+                if (vouchers.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 8),
+                    child: Text('No scenario entries have been saved.'),
+                  ),
+                for (final voucher in vouchers)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: IconButton(
+                      tooltip: voucher['active'] == false
+                          ? 'Activate entry'
+                          : 'Deactivate entry',
+                      onPressed: () =>
+                          Navigator.pop(ctx, 'toggle:${voucher['id']}'),
+                      icon: Icon(
+                        voucher['active'] == false
+                            ? Icons.toggle_off_outlined
+                            : Icons.toggle_on_outlined,
+                      ),
+                    ),
+                    title: Text('${voucher['reference']}'),
+                    subtitle: Text(
+                      '${voucher['voucherType']}${voucher['documentType'] == null ? '' : ' · ${voucher['documentType']}'} · ${_date('${voucher['date']}')}${voucher['applicableUntil'] == null ? '' : ' · through ${_date('${voucher['applicableUntil']}')}'} · ${voucher['active'] == false ? 'Inactive' : 'Active'}',
+                    ),
+                    trailing: IconButton(
+                      tooltip: 'Edit scenario entry',
+                      onPressed: () =>
+                          Navigator.pop(ctx, 'edit:${voucher['id']}'),
+                      icon: const Icon(Icons.edit_outlined),
+                    ),
+                  ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: scenario['active'] == false
+                            ? null
+                            : () => Navigator.pop(ctx, 'add'),
+                        icon: const Icon(Icons.add),
+                        label: const Text('Add journal entry'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: scenario['active'] == false
+                            ? null
+                            : () => Navigator.pop(ctx, 'add-transaction'),
+                        icon: const Icon(Icons.point_of_sale_outlined),
+                        label: const Text('Add sale / purchase projection'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: scenario['active'] == false
+                            ? null
+                            : () => Navigator.pop(ctx, 'add-settlement'),
+                        icon: const Icon(Icons.payments_outlined),
+                        label: const Text('Add receipt / payment projection'),
+                      ),
+                    ],
+                  ),
+                ),
+                const Padding(
+                  padding: EdgeInsets.only(top: 8),
+                  child: Text(
+                    'Scenario records are stored separately. Projected sales and purchases affect only the scenario report view, never posted books.',
+                    style: TextStyle(color: muted, fontSize: 12),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, 'done'),
+              child: const Text('Done'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || action == null || action == 'done') return;
+      if (action == 'add') {
+        await _editScenarioVoucher(scenarioId);
+      } else if (action == 'add-transaction') {
+        await _editScenarioTransaction(scenarioId);
+      } else if (action == 'add-settlement') {
+        await _editScenarioSettlement(scenarioId);
+      } else if (action.startsWith('edit:')) {
+        final id = action.substring('edit:'.length);
+        final voucher = (data['scenarioVouchers'] as List? ?? const [])
+            .whereType<Map>()
+            .where((record) => '${record['id'] ?? ''}' == id)
+            .firstOrNull;
+        if (voucher?['document'] is Map) {
+          await _editScenarioTransaction(scenarioId, id);
+        } else if (voucher?['documentType'] == 'Receipt' ||
+            voucher?['documentType'] == 'Payment') {
+          await _editScenarioSettlement(scenarioId, id);
+        } else {
+          await _editScenarioVoucher(scenarioId, id);
+        }
+      } else if (action.startsWith('toggle:')) {
+        final id = action.substring('toggle:'.length);
+        final draft = _draft();
+        final voucher = (draft['scenarioVouchers'] as List).firstWhere(
+          (record) => record['id'] == id,
+        );
+        final active = voucher['active'] == false;
+        voucher['active'] = active;
+        voucher['updatedAt'] = DateTime.now().toIso8601String();
+        await _commit(
+          draft,
+          action: active
+              ? 'Scenario entry activated'
+              : 'Scenario entry deactivated',
+          detail: '${voucher['reference']}',
+        );
+      }
+    }
+  }
+
+  Future<void> _editScenarioTransaction(String scenarioId, [String? id]) async {
+    if (!_can('settings')) {
+      _notice('Your account cannot manage scenario entries.');
+      return;
+    }
+    final scenario = (data['scenarios'] as List? ?? const [])
+        .whereType<Map>()
+        .where((record) => '${record['id'] ?? ''}' == scenarioId)
+        .firstOrNull;
+    if (scenario == null || scenario['active'] == false) {
+      _notice('Activate the scenario before editing its entries.');
+      return;
+    }
+    final existing = (data['scenarioVouchers'] as List? ?? const [])
+        .whereType<Map>()
+        .where((record) => '${record['id'] ?? ''}' == (id ?? ''))
+        .firstOrNull;
+    final existingDocument = existing?['document'] as Map?;
+    final scenarioDocumentTypes =
+        (scenario['includedVoucherTypes'] as List? ?? const [])
+            .map((type) => '$type')
+            .where((type) => const ['Optional', 'Memorandum'].contains(type))
+            .toList();
+    if (scenarioDocumentTypes.isEmpty) {
+      _notice(
+        'Enable Optional or Memorandum in this scenario before adding projected sales or purchases.',
+      );
+      return;
+    }
+    var scenarioVoucherType =
+        scenarioDocumentTypes.contains(existing?['voucherType'])
+        ? '${existing?['voucherType']}'
+        : scenarioDocumentTypes.first;
+    final availableKinds = <String>[
+      if ((data['contacts'] as List? ?? const []).whereType<Map>().any(
+        (contact) => contact['type'] == 'Customer',
+      ))
+        'sale',
+      if ((data['contacts'] as List? ?? const []).whereType<Map>().any(
+        (contact) => contact['type'] == 'Supplier',
+      ))
+        'purchase',
+    ];
+    if (availableKinds.isEmpty) {
+      _notice('Add a customer or supplier before creating a projection.');
+      return;
+    }
+    var kind =
+        availableKinds.contains(
+          existing?['documentType'] == 'Purchase' ? 'purchase' : 'sale',
+        )
+        ? (existing?['documentType'] == 'Purchase' ? 'purchase' : 'sale')
+        : availableKinds.first;
+    var contacts = (data['contacts'] as List? ?? const [])
+        .whereType<Map>()
+        .where(
+          (contact) =>
+              contact['type'] == (kind == 'sale' ? 'Customer' : 'Supplier'),
+        )
+        .toList();
+    final products = (data['products'] as List? ?? const [])
+        .whereType<Map>()
+        .toList();
+    if (products.isEmpty) {
+      _notice('Add a product before creating a projection.');
+      return;
+    }
+    var contactId = '${existingDocument?['contactId'] ?? contacts.first['id']}';
+    var date =
+        DateTime.tryParse('${existing?['date'] ?? ''}') ?? DateTime.now();
+    final dueDate =
+        DateTime.tryParse('${existingDocument?['dueDate'] ?? ''}') ??
+        date.add(const Duration(days: 30));
+    Map<String, dynamic> newScenarioLine({Map? item}) {
+      var selectedProductId = '${item?['productId'] ?? products.first['id']}';
+      if (!products.any((product) => '${product['id']}' == selectedProductId)) {
+        selectedProductId = '${products.first['id']}';
+      }
+      final product = products.firstWhere(
+        (record) => '${record['id']}' == selectedProductId,
+      );
+      return {
+        'productId': selectedProductId,
+        'quantity': TextEditingController(text: '${item?['quantity'] ?? 1}'),
+        'unitPrice': TextEditingController(
+          text:
+              '${item?['unitPrice'] ?? (kind == 'sale' ? product['price'] : product['cost'])}',
+        ),
+        'discount': TextEditingController(text: '${item?['discount'] ?? 0}'),
+      };
+    }
+
+    final transactionItems = <Map<String, dynamic>>[];
+    final savedItems = (existingDocument?['items'] as List? ?? const [])
+        .whereType<Map>()
+        .toList();
+    if (savedItems.isEmpty) {
+      transactionItems.add(newScenarioLine());
+    } else {
+      transactionItems.addAll(
+        savedItems.map((item) => newScenarioLine(item: item)),
+      );
+    }
+    final paid = TextEditingController(
+      text: '${existingDocument?['paid'] ?? 0}',
+    );
+    final registrations = gstRegistrationsForBusiness(data['business'] as Map);
+    var businessGstin =
+        '${existingDocument?['businessGstin'] ?? (registrations.isEmpty ? '' : registrations.first['gstin'])}';
+    var paymentMode = '${existingDocument?['paymentMode'] ?? 'Credit'}';
+    String? error;
+    final result = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, refresh) {
+          contacts = (data['contacts'] as List? ?? const [])
+              .whereType<Map>()
+              .where(
+                (contact) =>
+                    contact['type'] ==
+                    (kind == 'sale' ? 'Customer' : 'Supplier'),
+              )
+              .toList();
+          final effectiveContactId = contacts.any((c) => c['id'] == contactId)
+              ? contactId
+              : '${contacts.first['id']}';
+          if (effectiveContactId != contactId) contactId = effectiveContactId;
+          final paidAmount = double.tryParse(paid.text.trim());
+          final previewLines = <TransactionLineInput>[];
+          var previewLinesValid = transactionItems.isNotEmpty;
+          for (final line in transactionItems) {
+            final qty = double.tryParse(
+              (line['quantity'] as TextEditingController).text.trim(),
+            );
+            final price = double.tryParse(
+              (line['unitPrice'] as TextEditingController).text.trim(),
+            );
+            final lineDiscount = double.tryParse(
+              (line['discount'] as TextEditingController).text.trim(),
+            );
+            if (qty == null ||
+                price == null ||
+                lineDiscount == null ||
+                !qty.isFinite ||
+                !price.isFinite ||
+                !lineDiscount.isFinite ||
+                qty <= 0 ||
+                price < 0 ||
+                lineDiscount < 0) {
+              previewLinesValid = false;
+              break;
+            }
+            previewLines.add(
+              TransactionLineInput(
+                productId: '${line['productId']}',
+                quantity: qty,
+                unitPrice: price,
+                discount: lineDiscount,
+              ),
+            );
+          }
+          TransactionPreview? preview;
+          if (previewLinesValid) {
+            try {
+              preview = calculateTransactionPreview(
+                data: data,
+                kind: kind,
+                contactId: contactId,
+                businessGstin: businessGstin,
+                lines: previewLines,
+                enforceAvailableStock: false,
+              );
+            } on FormatException {
+              preview = null;
+            }
+          }
+          return AlertDialog(
+            title: Text(
+              existing == null
+                  ? 'Add scenario sale / purchase'
+                  : 'Edit scenario sale / purchase',
+            ),
+            content: SizedBox(
+              width: 520,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    DropdownButtonFormField<String>(
+                      initialValue: kind,
+                      decoration: const InputDecoration(
+                        labelText: 'Document type',
+                      ),
+                      items: availableKinds
+                          .map(
+                            (value) => DropdownMenuItem(
+                              value: value,
+                              child: Text(
+                                value == 'sale' ? 'Sale' : 'Purchase',
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (value) => refresh(() {
+                        if (value == null || !availableKinds.contains(value)) {
+                          return;
+                        }
+                        kind = value;
+                        contacts = (data['contacts'] as List? ?? const [])
+                            .whereType<Map>()
+                            .where(
+                              (contact) =>
+                                  contact['type'] ==
+                                  (kind == 'sale' ? 'Customer' : 'Supplier'),
+                            )
+                            .toList();
+                        if (contacts.isEmpty) return;
+                        contactId = '${contacts.first['id']}';
+                        for (final line in transactionItems) {
+                          final product = products.firstWhere(
+                            (p) => p['id'] == line['productId'],
+                            orElse: () => products.first,
+                          );
+                          (line['unitPrice'] as TextEditingController).text =
+                              '${kind == 'sale' ? product['price'] : product['cost']}';
+                        }
+                      }),
+                    ),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<String>(
+                      initialValue: scenarioVoucherType,
+                      decoration: const InputDecoration(
+                        labelText: 'Scenario voucher type',
+                      ),
+                      items: scenarioDocumentTypes
+                          .map(
+                            (type) => DropdownMenuItem(
+                              value: type,
+                              child: Text(type),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (value) => refresh(() {
+                        if (value != null) scenarioVoucherType = value;
+                      }),
+                    ),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<String>(
+                      initialValue: contactId,
+                      decoration: InputDecoration(
+                        labelText: kind == 'sale' ? 'Customer' : 'Supplier',
+                      ),
+                      items: contacts
+                          .map(
+                            (contact) => DropdownMenuItem(
+                              value: '${contact['id']}',
+                              child: Text('${contact['name']}'),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (value) => refresh(() {
+                        if (value != null) contactId = value;
+                      }),
+                    ),
+                    const SizedBox(height: 8),
+                    if (registrations.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      DropdownButtonFormField<String>(
+                        initialValue:
+                            registrations.any(
+                              (r) => r['gstin'] == businessGstin,
+                            )
+                            ? businessGstin
+                            : '${registrations.first['gstin']}',
+                        decoration: const InputDecoration(
+                          labelText: 'Business GSTIN',
+                        ),
+                        items: registrations
+                            .map(
+                              (registration) => DropdownMenuItem(
+                                value: '${registration['gstin']}',
+                                child: Text(
+                                  '${registration['name']} · ${registration['gstin']}',
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (value) => refresh(() {
+                          if (value != null) businessGstin = value;
+                        }),
+                      ),
+                    ],
+                    for (
+                      var index = 0;
+                      index < transactionItems.length;
+                      index++
+                    ) ...[
+                      const SizedBox(height: 8),
+                      Card(
+                        margin: EdgeInsets.zero,
+                        child: Padding(
+                          padding: const EdgeInsets.all(10),
+                          child: Column(
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: DropdownButtonFormField<String>(
+                                      initialValue:
+                                          products.any(
+                                            (product) =>
+                                                product['id'] ==
+                                                transactionItems[index]['productId'],
+                                          )
+                                          ? '${transactionItems[index]['productId']}'
+                                          : '${products.first['id']}',
+                                      isExpanded: true,
+                                      decoration: InputDecoration(
+                                        labelText: 'Product ${index + 1}',
+                                      ),
+                                      items: products
+                                          .map(
+                                            (product) => DropdownMenuItem(
+                                              value: '${product['id']}',
+                                              child: Text(
+                                                '${product['name']} · stock ${product['stock']}',
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                          )
+                                          .toList(),
+                                      onChanged: (value) => refresh(() {
+                                        if (value == null) return;
+                                        transactionItems[index]['productId'] =
+                                            value;
+                                        final product = products.firstWhere(
+                                          (item) => item['id'] == value,
+                                        );
+                                        (transactionItems[index]['unitPrice']
+                                                    as TextEditingController)
+                                                .text =
+                                            '${kind == 'sale' ? product['price'] : product['cost']}';
+                                      }),
+                                    ),
+                                  ),
+                                  if (transactionItems.length > 1)
+                                    IconButton(
+                                      tooltip: 'Remove product line',
+                                      onPressed: () => refresh(() {
+                                        final removed = transactionItems
+                                            .removeAt(index);
+                                        (removed['quantity']
+                                                as TextEditingController)
+                                            .dispose();
+                                        (removed['unitPrice']
+                                                as TextEditingController)
+                                            .dispose();
+                                        (removed['discount']
+                                                as TextEditingController)
+                                            .dispose();
+                                      }),
+                                      icon: const Icon(
+                                        Icons.remove_circle_outline,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TextField(
+                                      controller:
+                                          transactionItems[index]['quantity']
+                                              as TextEditingController,
+                                      keyboardType:
+                                          const TextInputType.numberWithOptions(
+                                            decimal: true,
+                                          ),
+                                      onChanged: (_) => refresh(() {}),
+                                      decoration: const InputDecoration(
+                                        labelText: 'Quantity',
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: TextField(
+                                      controller:
+                                          transactionItems[index]['unitPrice']
+                                              as TextEditingController,
+                                      keyboardType:
+                                          const TextInputType.numberWithOptions(
+                                            decimal: true,
+                                          ),
+                                      onChanged: (_) => refresh(() {}),
+                                      decoration: const InputDecoration(
+                                        labelText: 'Unit price / cost',
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: TextField(
+                                      controller:
+                                          transactionItems[index]['discount']
+                                              as TextEditingController,
+                                      keyboardType:
+                                          const TextInputType.numberWithOptions(
+                                            decimal: true,
+                                          ),
+                                      onChanged: (_) => refresh(() {}),
+                                      decoration: const InputDecoration(
+                                        labelText: 'Discount',
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: () => refresh(() {
+                          transactionItems.add(newScenarioLine());
+                        }),
+                        icon: const Icon(Icons.add),
+                        label: const Text('Add product line'),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<String>(
+                      initialValue:
+                          const [
+                            'Cash',
+                            'Bank',
+                            'UPI',
+                            'Credit',
+                          ].contains(paymentMode)
+                          ? paymentMode
+                          : 'Credit',
+                      decoration: const InputDecoration(
+                        labelText: 'Payment mode',
+                      ),
+                      items: const ['Cash', 'Bank', 'UPI', 'Credit']
+                          .map(
+                            (mode) => DropdownMenuItem(
+                              value: mode,
+                              child: Text(mode),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (value) => refresh(() {
+                        if (value != null) paymentMode = value;
+                      }),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: paid,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      onChanged: (_) => refresh(() {}),
+                      decoration: const InputDecoration(labelText: 'Paid now'),
+                    ),
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        final selected = await showDatePicker(
+                          context: ctx,
+                          initialDate: date,
+                          firstDate: DateTime(1900),
+                          lastDate: DateTime(2100),
+                        );
+                        if (selected != null) refresh(() => date = selected);
+                      },
+                      icon: const Icon(Icons.calendar_today_outlined),
+                      label: Text('Date ${_date(date.toIso8601String())}'),
+                    ),
+                    if (preview != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(
+                          'Tax ${_money(preview.tax)} · Total ${_money(preview.total)} · Balance due ${_money(preview.total - (paidAmount ?? 0))}',
+                        ),
+                      ),
+                    if (error != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(
+                          error!,
+                          style: const TextStyle(color: Colors.red),
+                        ),
+                      ),
+                    const Padding(
+                      padding: EdgeInsets.only(top: 8),
+                      child: Text(
+                        'Scenario documents are projected in accounting, stock, and party balances only. They are never posted as real invoices or payments.',
+                        style: TextStyle(color: muted, fontSize: 12),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  final paidValue = double.tryParse(paid.text.trim());
+                  final inputLines = <TransactionLineInput>[];
+                  for (final line in transactionItems) {
+                    final q = double.tryParse(
+                      (line['quantity'] as TextEditingController).text.trim(),
+                    );
+                    final p = double.tryParse(
+                      (line['unitPrice'] as TextEditingController).text.trim(),
+                    );
+                    final d = double.tryParse(
+                      (line['discount'] as TextEditingController).text.trim(),
+                    );
+                    if (q == null ||
+                        p == null ||
+                        d == null ||
+                        !q.isFinite ||
+                        !p.isFinite ||
+                        !d.isFinite ||
+                        q <= 0 ||
+                        p < 0 ||
+                        d < 0) {
+                      refresh(
+                        () => error = 'Check every product line quantity, price, and discount.',
+                      );
+                      return;
+                    }
+                    inputLines.add(
+                      TransactionLineInput(
+                        productId: '${line['productId']}',
+                        quantity: q,
+                        unitPrice: p,
+                        discount: d,
+                      ),
+                    );
+                  }
+                  if (paidValue == null ||
+                      !paidValue.isFinite ||
+                      paidValue < 0) {
+                    refresh(
+                      () =>
+                          error = 'Enter a valid non-negative payment amount.',
+                    );
+                    return;
+                  }
+                  if (paidValue > 0 && paymentMode == 'Credit') {
+                    refresh(
+                      () => error = 'Choose Cash, Bank, or UPI when recording money paid now.',
+                    );
+                    return;
+                  }
+                  try {
+                    final voucher = buildScenarioTransaction(
+                      data: data,
+                      scenarioId: scenarioId,
+                      voucherType: scenarioVoucherType,
+                      input: TransactionInput(
+                        kind: kind,
+                        contactId: contactId,
+                        productId: inputLines.first.productId,
+                        quantity: inputLines.first.quantity,
+                        unitPrice: inputLines.first.unitPrice,
+                        paid: paidValue,
+                        createdAt: date,
+                        actor: '${currentUser['username'] ?? 'Owner'}',
+                        lines: inputLines,
+                        paymentMode: paymentMode,
+                        dueDate: dueDate.isBefore(date)
+                            ? date.add(const Duration(days: 30))
+                            : dueDate,
+                        businessGstin: businessGstin,
+                        enforceCreditLimit: false,
+                      ),
+                      id: id ?? _id(),
+                      excludeVoucherId: id,
+                    );
+                    if (existing != null) {
+                      voucher['active'] = existing['active'] != false;
+                      voucher['createdAt'] = existing['createdAt'];
+                    }
+                    Navigator.pop(ctx, voucher);
+                  } on FormatException catch (caught) {
+                    refresh(() => error = caught.message);
+                  }
+                },
+                child: const Text('Save projection'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    for (final line in transactionItems) {
+      (line['quantity'] as TextEditingController).dispose();
+      (line['unitPrice'] as TextEditingController).dispose();
+      (line['discount'] as TextEditingController).dispose();
+    }
+    paid.dispose();
+    if (result == null || !mounted) return;
+    final draft = _draft();
+    final records = draft['scenarioVouchers'] as List;
+    final index = records.indexWhere((voucher) => voucher['id'] == id);
+    result['updatedAt'] = DateTime.now().toIso8601String();
+    if (index < 0) {
+      records.insert(0, result);
+    } else {
+      records[index] = result;
+    }
+    await _commit(
+      draft,
+      action: existing == null
+          ? 'Scenario transaction created'
+          : 'Scenario transaction edited',
+      detail:
+          '${scenario['name']} · ${result['reference']} · ${result['documentType']}',
+    );
+  }
+
+  Future<void> _editScenarioSettlement(String scenarioId, [String? id]) async {
+    if (!_can('settings')) {
+      _notice('Your account cannot manage scenario entries.');
+      return;
+    }
+    final scenario = (data['scenarios'] as List? ?? const [])
+        .whereType<Map>()
+        .where((record) => '${record['id'] ?? ''}' == scenarioId)
+        .firstOrNull;
+    if (scenario == null || scenario['active'] == false) {
+      _notice('Activate the scenario before editing its entries.');
+      return;
+    }
+    final existing = (data['scenarioVouchers'] as List? ?? const [])
+        .whereType<Map>()
+        .where((record) => '${record['id'] ?? ''}' == (id ?? ''))
+        .firstOrNull;
+    final enabledTypes = (scenario['includedVoucherTypes'] as List? ?? const [])
+        .map((type) => '$type')
+        .where((type) => const ['Optional', 'Memorandum'].contains(type))
+        .toList();
+    if (enabledTypes.isEmpty) {
+      _notice(
+        'Enable Optional or Memorandum in this scenario before adding receipt or payment projections.',
+      );
+      return;
+    }
+    var voucherType = enabledTypes.contains(existing?['voucherType'])
+        ? '${existing?['voucherType']}'
+        : enabledTypes.first;
+    final availableKinds = <String>[
+      if ((data['contacts'] as List? ?? const []).whereType<Map>().any(
+        (contact) => contact['type'] == 'Customer',
+      ))
+        'receipt',
+      if ((data['contacts'] as List? ?? const []).whereType<Map>().any(
+        (contact) => contact['type'] == 'Supplier',
+      ))
+        'payment',
+    ];
+    if (availableKinds.isEmpty) {
+      _notice('Add a customer or supplier before creating a projection.');
+      return;
+    }
+    var kind = existing?['documentType'] == 'Payment' ? 'payment' : 'receipt';
+    if (!availableKinds.contains(kind)) kind = availableKinds.first;
+    var contacts = (data['contacts'] as List? ?? const [])
+        .whereType<Map>()
+        .where(
+          (contact) =>
+              contact['type'] == (kind == 'receipt' ? 'Customer' : 'Supplier'),
+        )
+        .toList();
+    final existingPayment = existing?['payment'] as Map?;
+    final existingInput = existing?['settlementInput'] as Map?;
+    var contactId = '${existingPayment?['contactId'] ?? contacts.first['id']}';
+    var selectedInvoiceIds =
+        (existingInput?['selectedInvoiceIds'] as List? ?? const [])
+            .map((invoiceId) => '$invoiceId')
+            .toSet();
+    var restrictToSelection = existingInput?['restrictToSelection'] == true;
+    final amount = TextEditingController(
+      text: '${existingPayment?['amount'] ?? ''}',
+    );
+    var paymentMode = '${existingPayment?['paymentMode'] ?? 'Cash'}';
+    var date =
+        DateTime.tryParse('${existing?['date'] ?? ''}') ?? DateTime.now();
+    String? error;
+    final result = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, refresh) {
+          contacts = (data['contacts'] as List? ?? const [])
+              .whereType<Map>()
+              .where(
+                (contact) =>
+                    contact['type'] ==
+                    (kind == 'receipt' ? 'Customer' : 'Supplier'),
+              )
+              .toList();
+          if (!contacts.any((contact) => contact['id'] == contactId)) {
+            contactId = '${contacts.first['id']}';
+          }
+          return AlertDialog(
+            title: Text(
+              existing == null
+                  ? 'Add scenario receipt / payment'
+                  : 'Edit scenario receipt / payment',
+            ),
+            content: SizedBox(
+              width: 480,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  DropdownButtonFormField<String>(
+                    initialValue: voucherType,
+                    decoration: const InputDecoration(
+                      labelText: 'Scenario voucher type',
+                    ),
+                    items: enabledTypes
+                        .map(
+                          (type) =>
+                              DropdownMenuItem(value: type, child: Text(type)),
+                        )
+                        .toList(),
+                    onChanged: (value) => refresh(() {
+                      if (value != null) voucherType = value;
+                    }),
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    initialValue: kind,
+                    decoration: const InputDecoration(labelText: 'Voucher'),
+                    items: availableKinds
+                        .map(
+                          (value) => DropdownMenuItem(
+                            value: value,
+                            child: Text(
+                              value == 'receipt' ? 'Receipt' : 'Payment',
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (value) => refresh(() {
+                      if (value == null) return;
+                      kind = value;
+                      selectedInvoiceIds.clear();
+                      restrictToSelection = false;
+                      contacts = (data['contacts'] as List? ?? const [])
+                          .whereType<Map>()
+                          .where(
+                            (contact) =>
+                                contact['type'] ==
+                                (kind == 'receipt' ? 'Customer' : 'Supplier'),
+                          )
+                          .toList();
+                      contactId = '${contacts.first['id']}';
+                    }),
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    initialValue: contactId,
+                    decoration: InputDecoration(
+                      labelText: kind == 'receipt' ? 'Customer' : 'Supplier',
+                    ),
+                    items: contacts
+                        .map(
+                          (contact) => DropdownMenuItem(
+                            value: '${contact['id']}',
+                            child: Text('${contact['name']}'),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (value) => refresh(() {
+                      if (value != null) {
+                        contactId = value;
+                        selectedInvoiceIds.clear();
+                        restrictToSelection = false;
+                      }
+                    }),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: amount,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(labelText: 'Amount'),
+                  ),
+                  const SizedBox(height: 4),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton.icon(
+                      onPressed: () async {
+                        try {
+                          final projected = scenarioWorkspaceView(
+                            data,
+                            scenarioId,
+                            through: date,
+                            excludeVoucherId: id,
+                          );
+                          final invoices =
+                              (projected[kind == 'receipt'
+                                              ? 'sales'
+                                              : 'purchases']
+                                          as List? ??
+                                      const [])
+                                  .whereType<Map>()
+                                  .where((invoice) {
+                                    final remaining = baseInvoiceOutstanding(
+                                      invoice,
+                                    );
+                                    final invoiceDate = DateTime.tryParse(
+                                      '${invoice['date'] ?? ''}',
+                                    );
+                                    return invoice['contactId'] == contactId &&
+                                        invoice['legacyImported'] != true &&
+                                        invoiceDate != null &&
+                                        !invoiceDate.isAfter(
+                                          DateTime(
+                                            date.year,
+                                            date.month,
+                                            date.day,
+                                            23,
+                                            59,
+                                            59,
+                                            999,
+                                          ),
+                                        ) &&
+                                        remaining > 0;
+                                  })
+                                  .toList()
+                                ..sort(
+                                  (a, b) => '${a['date'] ?? ''}'.compareTo(
+                                    '${b['date'] ?? ''}',
+                                  ),
+                                );
+                          final invoiceIds = invoices
+                              .map((invoice) => '${invoice['id']}')
+                              .toSet();
+                          final draftSelected = selectedInvoiceIds.intersection(
+                            invoiceIds,
+                          );
+                          var selectionError = '';
+                          final choice = await showDialog<Map<String, dynamic>>(
+                            context: ctx,
+                            builder: (selectionContext) => StatefulBuilder(
+                              builder: (selectionContext, selectionRefresh) => AlertDialog(
+                                title: const Text('Allocate to invoices'),
+                                content: SizedBox(
+                                  width: 480,
+                                  height: 340,
+                                  child: Column(
+                                    children: [
+                                      const Text(
+                                        'Select one or more open invoices. A remaining amount stays as an advance.',
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Expanded(
+                                        child: invoices.isEmpty
+                                            ? const Center(
+                                                child: Text(
+                                                  'No open invoices for this party. The payment will remain an advance.',
+                                                ),
+                                              )
+                                            : ListView(
+                                                children: [
+                                                  for (final invoice
+                                                      in invoices)
+                                                    CheckboxListTile(
+                                                      value: draftSelected
+                                                          .contains(
+                                                            '${invoice['id']}',
+                                                          ),
+                                                      title: Text(
+                                                        '${invoice['number'] ?? 'Invoice'}',
+                                                      ),
+                                                      subtitle: Text(
+                                                        'Due ${_money(baseInvoiceOutstanding(invoice))} · ${_date('${invoice['date']}')}',
+                                                      ),
+                                                      onChanged: (value) =>
+                                                          selectionRefresh(() {
+                                                            final invoiceId =
+                                                                '${invoice['id']}';
+                                                            if (value == true) {
+                                                              draftSelected.add(
+                                                                invoiceId,
+                                                              );
+                                                            } else {
+                                                              draftSelected
+                                                                  .remove(
+                                                                    invoiceId,
+                                                                  );
+                                                            }
+                                                          }),
+                                                    ),
+                                                ],
+                                              ),
+                                      ),
+                                      if (selectionError.isNotEmpty)
+                                        Text(
+                                          selectionError,
+                                          style: const TextStyle(
+                                            color: Colors.red,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () =>
+                                        Navigator.pop(selectionContext),
+                                    child: const Text('Cancel'),
+                                  ),
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(
+                                      selectionContext,
+                                      {'restrict': false, 'ids': <String>[]},
+                                    ),
+                                    child: const Text('Use oldest-first'),
+                                  ),
+                                  FilledButton(
+                                    onPressed: () {
+                                      if (draftSelected.isEmpty) {
+                                        selectionRefresh(() {
+                                          selectionError = 'Select invoices or choose oldest-first.';
+                                        });
+                                        return;
+                                      }
+                                      Navigator.pop(selectionContext, {
+                                        'restrict': true,
+                                        'ids': draftSelected.toList(),
+                                      });
+                                    },
+                                    child: const Text('Use selected'),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                          if (choice != null) {
+                            refresh(() {
+                              restrictToSelection = choice['restrict'] == true;
+                              selectedInvoiceIds =
+                                  (choice['ids'] as List? ?? const [])
+                                      .map((invoiceId) => '$invoiceId')
+                                      .toSet();
+                            });
+                          }
+                        } on FormatException catch (caught) {
+                          refresh(() => error = caught.message);
+                        }
+                      },
+                      icon: const Icon(Icons.checklist_outlined),
+                      label: Text(
+                        restrictToSelection
+                            ? '${selectedInvoiceIds.length} invoices selected'
+                            : 'Choose invoices (optional)',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    initialValue:
+                        const ['Cash', 'Bank', 'UPI'].contains(paymentMode)
+                        ? paymentMode
+                        : 'Cash',
+                    decoration: const InputDecoration(
+                      labelText: 'Payment mode',
+                    ),
+                    items: const ['Cash', 'Bank', 'UPI']
+                        .map(
+                          (mode) =>
+                              DropdownMenuItem(value: mode, child: Text(mode)),
+                        )
+                        .toList(),
+                    onChanged: (value) => refresh(() {
+                      if (value != null) paymentMode = value;
+                    }),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      final selected = await showDatePicker(
+                        context: ctx,
+                        initialDate: date,
+                        firstDate: DateTime(1900),
+                        lastDate: DateTime(2100),
+                      );
+                      if (selected != null) {
+                        refresh(() {
+                          date = selected;
+                          selectedInvoiceIds.clear();
+                          restrictToSelection = false;
+                        });
+                      }
+                    },
+                    icon: const Icon(Icons.calendar_today_outlined),
+                    label: Text('Date ${_date(date.toIso8601String())}'),
+                  ),
+                  if (error != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        error!,
+                        style: const TextStyle(color: Colors.red),
+                      ),
+                    ),
+                  const Text(
+                    'The settlement is allocated to the projected party balance and affects only this scenario.',
+                    style: TextStyle(color: muted, fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  final amountValue = double.tryParse(amount.text.trim());
+                  if (amountValue == null ||
+                      !amountValue.isFinite ||
+                      amountValue <= 0) {
+                    refresh(
+                      () => error = 'Enter a valid amount greater than zero.',
+                    );
+                    return;
+                  }
+                  try {
+                    final voucher = buildScenarioSettlement(
+                      data: data,
+                      scenarioId: scenarioId,
+                      voucherType: voucherType,
+                      kind: kind,
+                      contactId: contactId,
+                      amount: amountValue,
+                      paymentMode: paymentMode,
+                      date: date,
+                      actor: '${currentUser['username'] ?? 'Owner'}',
+                      id: id ?? _id(),
+                      selectedInvoiceIds: selectedInvoiceIds,
+                      restrictToSelection: restrictToSelection,
+                      excludeVoucherId: id,
+                    );
+                    if (existing != null) {
+                      voucher['active'] = existing['active'] != false;
+                      voucher['createdAt'] = existing['createdAt'];
+                    }
+                    Navigator.pop(ctx, voucher);
+                  } on FormatException catch (caught) {
+                    refresh(() => error = caught.message);
+                  }
+                },
+                child: const Text('Save projection'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    amount.dispose();
+    if (result == null || !mounted) return;
+    final draft = _draft();
+    final records = draft['scenarioVouchers'] as List;
+    final index = records.indexWhere((voucher) => voucher['id'] == id);
+    result['updatedAt'] = DateTime.now().toIso8601String();
+    if (index < 0) {
+      records.insert(0, result);
+    } else {
+      records[index] = result;
+    }
+    await _commit(
+      draft,
+      action: existing == null
+          ? 'Scenario settlement created'
+          : 'Scenario settlement edited',
+      detail:
+          '${scenario['name']} · ${result['reference']} · ${result['documentType']}',
+    );
+  }
+
+  Future<void> _editScenarioVoucher(String scenarioId, [String? id]) async {
+    if (!_can('settings')) {
+      _notice('Your account cannot manage scenario entries.');
+      return;
+    }
+    final scenario = (data['scenarios'] as List? ?? const [])
+        .whereType<Map>()
+        .where((record) => '${record['id']}' == scenarioId)
+        .firstOrNull;
+    if (scenario == null || scenario['active'] == false) {
+      _notice('Activate the scenario before editing its entries.');
+      return;
+    }
+    final existing = (data['scenarioVouchers'] as List? ?? const [])
+        .whereType<Map>()
+        .where((record) => '${record['id'] ?? ''}' == (id ?? ''))
+        .firstOrNull;
+    final accounts = chartOfAccounts(data).keys.toList()..sort();
+    if (accounts.length < 2) {
+      _notice('Add at least two ledger accounts before creating an entry.');
+      return;
+    }
+    final reference = TextEditingController(
+      text: '${existing?['reference'] ?? ''}',
+    );
+    final lines = <Map<String, dynamic>>[];
+    final priorEntries = (existing?['entries'] as List? ?? const [])
+        .whereType<Map>()
+        .toList();
+    if (priorEntries.any(
+      (entry) => !accounts.contains('${entry['account'] ?? ''}'),
+    )) {
+      _notice(
+        'A scenario entry uses an account that is no longer in the chart. Restore that account before editing this entry.',
+      );
+      reference.dispose();
+      return;
+    }
+    if (priorEntries.isEmpty) {
+      for (var index = 0; index < 2; index++) {
+        lines.add({
+          'account': accounts[index],
+          'debit': TextEditingController(),
+          'credit': TextEditingController(),
+        });
+      }
+    } else {
+      for (final entry in priorEntries) {
+        final account = '${entry['account'] ?? ''}';
+        lines.add({
+          'account': accounts.contains(account) ? account : accounts.first,
+          'debit': TextEditingController(text: '${entry['debit'] ?? ''}'),
+          'credit': TextEditingController(text: '${entry['credit'] ?? ''}'),
+        });
+      }
+    }
+    final includedTypes =
+        (scenario['includedVoucherTypes'] as List? ?? const [])
+            .map((type) => '$type')
+            .toSet();
+    var selectedType = scenarioVoucherTypes.contains(existing?['voucherType'])
+        ? '${existing?['voucherType']}'
+        : includedTypes.isNotEmpty
+        ? scenarioVoucherTypes.firstWhere(includedTypes.contains)
+        : scenarioVoucherTypes.first;
+    var date =
+        DateTime.tryParse('${existing?['date'] ?? ''}') ?? DateTime.now();
+    var applicableUntil =
+        DateTime.tryParse('${existing?['applicableUntil'] ?? ''}') ?? date;
+    String? error;
+    final result = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, refresh) => AlertDialog(
+          title: Text(
+            existing == null ? 'Add scenario entry' : 'Edit scenario entry',
+          ),
+          content: SizedBox(
+            width: 760,
+            height: 500,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: reference,
+                    decoration: const InputDecoration(
+                      labelText: 'Description / reference',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    initialValue: selectedType,
+                    decoration: const InputDecoration(
+                      labelText: 'Voucher type',
+                    ),
+                    items: scenarioVoucherTypes
+                        .map(
+                          (type) =>
+                              DropdownMenuItem(value: type, child: Text(type)),
+                        )
+                        .toList(),
+                    onChanged: (value) =>
+                        refresh(() => selectedType = value ?? selectedType),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () async {
+                            final selected = await showDatePicker(
+                              context: ctx,
+                              initialDate: date,
+                              firstDate: DateTime(1900),
+                              lastDate: DateTime(2100),
+                            );
+                            if (selected != null) {
+                              refresh(() {
+                                date = selected;
+                                if (applicableUntil.isBefore(date)) {
+                                  applicableUntil = date;
+                                }
+                              });
+                            }
+                          },
+                          child: Text('Date ${_date(date.toIso8601String())}'),
+                        ),
+                      ),
+                      if (selectedType == 'Reversing Journal') ...[
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () async {
+                              final selected = await showDatePicker(
+                                context: ctx,
+                                initialDate: applicableUntil.isBefore(date)
+                                    ? date
+                                    : applicableUntil,
+                                firstDate: date,
+                                lastDate: DateTime(2100),
+                              );
+                              if (selected != null) {
+                                refresh(() => applicableUntil = selected);
+                              }
+                            },
+                            child: Text(
+                              'Applicable through ${_date(applicableUntil.toIso8601String())}',
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  for (var index = 0; index < lines.length; index++)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            flex: 5,
+                            child: DropdownButtonFormField<String>(
+                              initialValue: lines[index]['account'] as String,
+                              isExpanded: true,
+                              decoration: InputDecoration(
+                                labelText: 'Account ${index + 1}',
+                              ),
+                              items: accounts
+                                  .map(
+                                    (account) => DropdownMenuItem(
+                                      value: account,
+                                      child: Text(
+                                        account,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  )
+                                  .toList(),
+                              onChanged: (value) => refresh(() {
+                                if (value != null) {
+                                  lines[index]['account'] = value;
+                                }
+                              }),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            flex: 2,
+                            child: TextField(
+                              controller:
+                                  lines[index]['debit']
+                                      as TextEditingController,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
+                              decoration: const InputDecoration(
+                                labelText: 'Debit',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            flex: 2,
+                            child: TextField(
+                              controller:
+                                  lines[index]['credit']
+                                      as TextEditingController,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
+                              decoration: const InputDecoration(
+                                labelText: 'Credit',
+                              ),
+                            ),
+                          ),
+                          if (lines.length > 2)
+                            IconButton(
+                              tooltip: 'Remove line',
+                              onPressed: () => refresh(() {
+                                final removed = lines.removeAt(index);
+                                (removed['debit'] as TextEditingController)
+                                    .dispose();
+                                (removed['credit'] as TextEditingController)
+                                    .dispose();
+                              }),
+                              icon: const Icon(Icons.remove_circle_outline),
+                            ),
+                        ],
+                      ),
+                    ),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: () => refresh(
+                        () => lines.add({
+                          'account': accounts.first,
+                          'debit': TextEditingController(),
+                          'credit': TextEditingController(),
+                        }),
+                      ),
+                      icon: const Icon(Icons.add),
+                      label: const Text('Add journal line'),
+                    ),
+                  ),
+                  if (error != null)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        error!,
+                        style: const TextStyle(color: Colors.red),
+                      ),
+                    ),
+                  const Padding(
+                    padding: EdgeInsets.only(top: 6),
+                    child: Text(
+                      'Scenario entries must balance. They affect only scenario reports and never post to actual books.',
+                      style: TextStyle(color: muted, fontSize: 12),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                try {
+                  final voucher = buildScenarioVoucher(
+                    data: data,
+                    scenarioId: scenarioId,
+                    voucherType: selectedType,
+                    reference: reference.text,
+                    date: date,
+                    applicableUntil: selectedType == 'Reversing Journal'
+                        ? applicableUntil
+                        : null,
+                    entries: [
+                      for (final line in lines)
+                        {
+                          'account': line['account'],
+                          'debit':
+                              double.tryParse(
+                                (line['debit'] as TextEditingController).text
+                                    .trim(),
+                              ) ??
+                              double.nan,
+                          'credit':
+                              double.tryParse(
+                                (line['credit'] as TextEditingController).text
+                                    .trim(),
+                              ) ??
+                              double.nan,
+                        },
+                    ],
+                    actor: '${currentUser['username'] ?? 'Owner'}',
+                    id: id ?? _id(),
+                  );
+                  if (existing != null) {
+                    voucher['active'] = existing['active'] != false;
+                    voucher['createdAt'] = existing['createdAt'];
+                  }
+                  Navigator.pop(ctx, voucher);
+                } on FormatException catch (caught) {
+                  refresh(() => error = caught.message);
+                }
+              },
+              child: const Text('Save entry'),
+            ),
+          ],
+        ),
+      ),
+    );
+    reference.dispose();
+    for (final line in lines) {
+      (line['debit'] as TextEditingController).dispose();
+      (line['credit'] as TextEditingController).dispose();
+    }
+    if (result == null || !mounted) return;
+    final draft = _draft();
+    final records = draft['scenarioVouchers'] as List;
+    final index = records.indexWhere((voucher) => voucher['id'] == id);
+    result['updatedAt'] = DateTime.now().toIso8601String();
+    if (index < 0) {
+      records.insert(0, result);
+    } else {
+      records[index] = result;
+    }
+    await _commit(
+      draft,
+      action: existing == null
+          ? 'Scenario entry created'
+          : 'Scenario entry edited',
+      detail:
+          '${scenario['name']} · ${result['reference']} · ${result['voucherType']}',
     );
   }
 
@@ -1912,26 +4598,47 @@ class _AppHomeState extends ConsumerState<AppHome> {
               child: const Text('Cancel'),
             ),
             FilledButton.icon(
-              onPressed: () {
+              onPressed: () async {
                 try {
+                  final entries = lines
+                      .map(
+                        (line) => <String, dynamic>{
+                          'account': line['account'],
+                          'debit':
+                              (line['debit'] as TextEditingController).text,
+                          'credit':
+                              (line['credit'] as TextEditingController).text,
+                        },
+                      )
+                      .toList();
+                  final chart = chartOfAccounts(data);
+                  for (final entry in entries) {
+                    if (!{
+                      'Income',
+                      'Expense',
+                    }.contains(chart[entry['account']])) {
+                      continue;
+                    }
+                    final debit = double.tryParse('${entry['debit']}') ?? 0;
+                    final credit = double.tryParse('${entry['credit']}') ?? 0;
+                    final amount = debit > 0 ? debit : credit;
+                    if (amount <= 0 || !amount.isFinite) continue;
+                    final selectedAllocations = await _chooseCostAllocations(
+                      total: amount,
+                      title: 'Allocate ${entry['account']}',
+                    );
+                    if (selectedAllocations == null) return;
+                    entry['costAllocations'] = selectedAllocations;
+                  }
                   final outcome = createManualJournal(
                     data,
                     reference: reference.text,
                     date: postingDate,
                     actor: '${currentUser['username'] ?? 'Owner'}',
                     id: _id(),
-                    entries: lines
-                        .map(
-                          (line) => <String, dynamic>{
-                            'account': line['account'],
-                            'debit':
-                                (line['debit'] as TextEditingController).text,
-                            'credit':
-                                (line['credit'] as TextEditingController).text,
-                          },
-                        )
-                        .toList(),
+                    entries: entries,
                   );
+                  if (!ctx.mounted) return;
                   Navigator.pop(ctx, outcome);
                 } on FormatException catch (e) {
                   refresh(() => error = e.message);
@@ -2209,6 +4916,8 @@ class _AppHomeState extends ConsumerState<AppHome> {
       'orders': <dynamic>[],
       'expenses': <dynamic>[],
       'payments': <dynamic>[],
+      'interestCharges': <dynamic>[],
+      'interestLedgerCharges': <dynamic>[],
       'audit': <dynamic>[],
       'stockMovements': <dynamic>[],
       'journals': <dynamic>[],
@@ -2233,6 +4942,11 @@ class _AppHomeState extends ConsumerState<AppHome> {
       'irnResponses': <dynamic>[],
       'ecommerceOperatorSupplies': <dynamic>[],
       'bankStatementRows': <dynamic>[],
+      'costCategories': <dynamic>[],
+      'costCenters': <dynamic>[],
+      'budgets': <dynamic>[],
+      'scenarios': <dynamic>[],
+      'scenarioVouchers': <dynamic>[],
       'bankStatementBatches': <dynamic>[],
     };
     await workspace!.save(data);
@@ -2807,14 +5521,21 @@ class _AppHomeState extends ConsumerState<AppHome> {
         onAdd: () => _addPayment(),
         onAllocate: _allocatePaymentAdvance,
         canAllocate: _can('payments'),
+        canPrintCheques: _can('payments'),
+        onPrintCheque: _printChequePayment,
       ),
       6 => ExpensesPage(data: workspaceSnapshot, onAdd: () => _addExpense()),
       7 => ReportsPage(
         data: workspaceSnapshot,
         canPostJournal: _can('settings'),
+        canPostInterest: _can('settings'),
+        onAddLedgerInterestRule: () => _editLedgerInterestRule(),
+        onEditLedgerInterestRule: _editLedgerInterestRule,
+        onPostLedgerInterest: _recordLedgerInterestCharge,
         canExport: _can('export'),
         canImport: _can('import'),
         onAddJournal: _recordManualJournal,
+        onPostInterest: _recordInterestCharge,
         onExport: _exportReport,
         onImportGstr2b: () =>
             _importCsv(initialType: 'GSTR-2B purchase matching'),
@@ -2846,7 +5567,10 @@ class _AppHomeState extends ConsumerState<AppHome> {
         syncSharingActive: _syncServer != null,
         automaticBackupError: workspace?.automaticBackupError,
         onEditBusiness: _editBusinessProfile,
+        onExchangeRates: _manageExchangeRates,
+        onRevalueForeignBalances: _revalueForeignBalances,
         onPrinterSetup: _configurePrinter,
+        onChequeLayout: _configureChequeLayout,
         onWhatsApp: _configureWhatsApp,
         onMessages: _showWhatsAppHistory,
         onLocalAiInfo: _showLocalAiInfo,
@@ -2866,8 +5590,12 @@ class _AppHomeState extends ConsumerState<AppHome> {
         onRolePermissions: _manageRolePermissions,
         canManageUsers: _can('users'),
         onChartOfAccounts: _manageChartOfAccounts,
+        onCostCentres: _manageCostCentres,
+        onBudgets: _manageBudgets,
+        onScenarios: _manageScenarios,
         onBankReconciliation: _manageBankReconciliation,
         canManageAccounts: _can('settings'),
+        canManageExchangeRates: _can('settings'),
         onGstRegistrations: _manageGstRegistrations,
         canManageGstRegistrations: _can('settings'),
         onLocalSync: _manageLocalSync,
@@ -3466,6 +6194,36 @@ class _AppHomeState extends ConsumerState<AppHome> {
     }
     if (result == null || !mounted) return;
     try {
+      var costAllocations = <Map<String, dynamic>>[];
+      if (kind == 'sale') {
+        final fulfilled = (result['quantities'] as Map).map(
+          (key, value) => MapEntry('$key', (value as num).toDouble()),
+        );
+        var subtotal = 0.0;
+        for (final line in items) {
+          final quantity = fulfilled['${line['id']}'] ?? 0.0;
+          if (quantity <= 0) continue;
+          final ordered = _number(line['quantity']);
+          final alreadyFulfilled = _number(line['fulfilledQuantity']);
+          final cumulative = alreadyFulfilled + quantity;
+          final totalDiscount = _number(line['discount']);
+          final cumulativeDiscount = cumulative + 1e-8 >= ordered
+              ? totalDiscount
+              : (totalDiscount * cumulative / ordered * 100).roundToDouble() /
+                    100;
+          final discountForThis =
+              (cumulativeDiscount - _number(line['fulfilledDiscount']))
+                  .clamp(0, totalDiscount)
+                  .toDouble();
+          subtotal += quantity * _number(line['unitPrice']) - discountForThis;
+        }
+        final selectedAllocations = await _chooseCostAllocations(
+          total: subtotal,
+          title: 'Allocate sales order income',
+        );
+        if (selectedAllocations == null || !mounted) return;
+        costAllocations = selectedAllocations;
+      }
       final outcome = fulfillOrder(
         source: data,
         orderId: '${order['id']}',
@@ -3477,6 +6235,7 @@ class _AppHomeState extends ConsumerState<AppHome> {
         createdAt: DateTime.now(),
         dueDate: result['dueDate'] as DateTime,
         actor: '${currentUser['username'] ?? 'Owner'}',
+        costAllocations: costAllocations,
       );
       await _persistTransactionSnapshot(outcome.data);
       _notice(
@@ -3586,6 +6345,15 @@ class _AppHomeState extends ConsumerState<AppHome> {
     String businessGstin = registrations.isEmpty
         ? ''
         : '${registrations.first['gstin']}';
+    final baseCode = baseCurrencyCode(data);
+    final availableCurrencies = configuredCurrencyCodes(data);
+    String voucherCurrency = baseCode;
+    final exchangeRateText = TextEditingController(text: '1');
+    double? selectedRate() {
+      final rate = double.tryParse(exchangeRateText.text.trim());
+      return rate != null && rate.isFinite && rate > 0 ? rate : null;
+    }
+
     final qty = TextEditingController(text: '1');
     final unitPrice = TextEditingController(
       text: '${isSale ? products.first['price'] : products.first['cost']}',
@@ -3648,6 +6416,72 @@ class _AppHomeState extends ConsumerState<AppHome> {
                     onChanged: (v) => refresh(() => contactId = v!),
                   ),
                   const SizedBox(height: 12),
+                  if (availableCurrencies.length > 1) ...[
+                    DropdownButtonFormField<String>(
+                      initialValue: voucherCurrency,
+                      decoration: const InputDecoration(
+                        labelText: 'Voucher currency',
+                      ),
+                      items: availableCurrencies
+                          .map(
+                            (code) => DropdownMenuItem(
+                              value: code,
+                              child: Text(code),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (value) {
+                        if (value == null) return;
+                        refresh(() {
+                          voucherCurrency = value;
+                          lineItems.clear();
+                          double? rate;
+                          if (value == baseCode) {
+                            rate = 1;
+                          } else {
+                            try {
+                              rate = exchangeRateForDate(
+                                data: data,
+                                currency: value,
+                                date: DateTime.now(),
+                              );
+                            } on FormatException {
+                              rate = null;
+                            }
+                          }
+                          exchangeRateText.text = rate?.toString() ?? '';
+                          final selectedProduct = products
+                              .cast<Map>()
+                              .firstWhere(
+                                (product) => product['id'] == productId,
+                              );
+                          final basePrice = _number(
+                            isSale
+                                ? selectedProduct['price']
+                                : selectedProduct['cost'],
+                          );
+                          if (rate != null && rate > 0) {
+                            unitPrice.text =
+                                '${convertBaseToForeign(amount: basePrice, exchangeRate: rate, currency: value)}';
+                          }
+                        });
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: exchangeRateText,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      decoration: InputDecoration(
+                        labelText: '1 $voucherCurrency in $baseCode',
+                        helperText:
+                            'Saved on this voucher; all accounting posts in $baseCode.',
+                      ),
+                      onChanged: (_) => refresh(() {}),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
                   DropdownButtonFormField<String>(
                     initialValue: productId,
                     decoration: const InputDecoration(labelText: 'Product'),
@@ -3663,7 +6497,14 @@ class _AppHomeState extends ConsumerState<AppHome> {
                       refresh(() {
                         productId = v!;
                         final p = products.firstWhere((e) => e['id'] == v);
-                        unitPrice.text = '${isSale ? p['price'] : p['cost']}';
+                        final basePrice = _number(
+                          isSale ? p['price'] : p['cost'],
+                        );
+                        final rate = selectedRate();
+                        unitPrice.text =
+                            voucherCurrency == baseCode || rate == null
+                            ? '$basePrice'
+                            : '${convertBaseToForeign(amount: basePrice, exchangeRate: rate, currency: voucherCurrency)}';
                       });
                     },
                   ),
@@ -3689,8 +6530,8 @@ class _AppHomeState extends ConsumerState<AppHome> {
                           keyboardType: const TextInputType.numberWithOptions(
                             decimal: true,
                           ),
-                          decoration: const InputDecoration(
-                            labelText: 'Unit price',
+                          decoration: InputDecoration(
+                            labelText: 'Unit price ($voucherCurrency)',
                           ),
                           onChanged: (_) => refresh(() {}),
                         ),
@@ -3891,6 +6732,8 @@ class _AppHomeState extends ConsumerState<AppHome> {
                           contactId: contactId,
                           businessGstin: businessGstin,
                           lines: previewLines,
+                          currencyCode: voucherCurrency,
+                          exchangeRate: selectedRate() ?? 0,
                         );
                       } on FormatException catch (error) {
                         previewError = error.message;
@@ -4044,8 +6887,15 @@ class _AppHomeState extends ConsumerState<AppHome> {
                     contactId: contactId,
                     businessGstin: businessGstin,
                     lines: lines,
+                    currencyCode: voucherCurrency,
+                    exchangeRate: selectedRate() ?? 0,
                   );
-                  if (paidAmount > bill.total) {
+                  final paidBase = convertForeignToBase(
+                    amount: paidAmount,
+                    exchangeRate: selectedRate() ?? 0,
+                    baseCurrency: baseCode,
+                  );
+                  if (paidBase > bill.total + 0.02) {
                     _notice('Paid now cannot exceed the bill total.');
                     return;
                   }
@@ -4057,6 +6907,8 @@ class _AppHomeState extends ConsumerState<AppHome> {
                   'contactId': contactId,
                   'businessGstin': businessGstin,
                   'lines': lines,
+                  'currencyCode': voucherCurrency,
+                  'exchangeRate': selectedRate() ?? 0,
                   'productId': lines.first.productId,
                   'qty': lines.first.quantity,
                   'price': lines.first.unitPrice,
@@ -4077,8 +6929,29 @@ class _AppHomeState extends ConsumerState<AppHome> {
     unitPrice.dispose();
     discount.dispose();
     paid.dispose();
+    exchangeRateText.dispose();
     eCommerceGstin.dispose();
     if (result == null) return;
+    var costAllocations = <Map<String, dynamic>>[];
+    if (isSale) {
+      final transactionLines = (result['lines'] as List)
+          .cast<TransactionLineInput>();
+      final preview = calculateTransactionPreview(
+        data: data,
+        kind: 'sale',
+        contactId: '${result['contactId']}',
+        businessGstin: '${result['businessGstin'] ?? ''}',
+        lines: transactionLines,
+        currencyCode: '${result['currencyCode']}',
+        exchangeRate: _number(result['exchangeRate']),
+      );
+      final selectedAllocations = await _chooseCostAllocations(
+        total: preview.subtotal,
+        title: 'Allocate sales income',
+      );
+      if (selectedAllocations == null || !mounted) return;
+      costAllocations = selectedAllocations;
+    }
     try {
       final outcome = createTransaction(
         data,
@@ -4097,6 +6970,9 @@ class _AppHomeState extends ConsumerState<AppHome> {
           businessGstin: result['businessGstin'] as String?,
           eCommerceGstin: result['eCommerceGstin'] as String?,
           eCommerceLiability: result['eCommerceLiability'] as String?,
+          costAllocations: costAllocations,
+          currencyCode: '${result['currencyCode']}',
+          exchangeRate: _number(result['exchangeRate']),
         ),
       );
       await _persistTransactionSnapshot(outcome.data);
@@ -4393,26 +7269,89 @@ class _AppHomeState extends ConsumerState<AppHome> {
       _notice('Your account cannot add customers or suppliers.');
       return;
     }
-    final values = await _fieldsDialog('Add person', [
-      ('name', 'Name'),
-      ('phone', 'Phone number'),
-      ('address', 'Address'),
-      ('location', 'City/location'),
-      ('pincode', 'PIN code'),
-      ('gstin', 'GSTIN'),
-      ('gstState', 'GST state code (e.g. 07)'),
-      ('balance', 'Opening due (₹)'),
-    ], selectType: true);
+    final values = await _fieldsDialog(
+      'Add person',
+      [
+        ('name', 'Name'),
+        ('phone', 'Phone number'),
+        ('address', 'Address'),
+        ('location', 'City/location'),
+        ('pincode', 'PIN code'),
+        ('gstin', 'GSTIN'),
+        ('gstState', 'GST state code (e.g. 07)'),
+        ('balance', 'Opening due (₹)'),
+        ('creditLimit', 'Credit limit (₹; 0 = no limit)'),
+        ('interestEnabled', 'Interest calculation'),
+        ('interestRate', 'Annual interest rate (%)'),
+        ('interestRatePeriods', 'Rate changes (YYYY-MM-DD=rate; ...)'),
+        ('interestGraceDays', 'Grace days after due date'),
+        ('interestCalculationFrom', 'Calculate from'),
+        ('interestDayBasis', 'Day-count basis'),
+      ],
+      selectType: true,
+      initial: const {
+        'interestRate': '0',
+        'interestRatePeriods': '',
+        'interestGraceDays': '0',
+        'interestCalculationFrom': 'Due date',
+        'interestDayBasis': '365 days',
+      },
+      selectOptions: const {
+        'interestEnabled': ['Disabled', 'Enabled'],
+        'interestCalculationFrom': ['Due date', 'Invoice date'],
+        'interestDayBasis': ['365 days', '360 days'],
+      },
+    );
     if (values == null) return;
-    if (values['name']!.isEmpty || _number(values['balance']) < 0) {
-      _notice('Enter a name and a non-negative opening balance.');
+    final creditLimit = _number(values['creditLimit']);
+    final interestRate = double.tryParse(values['interestRate'] ?? '') ?? -1;
+    final interestGraceDays =
+        int.tryParse(values['interestGraceDays'] ?? '') ?? -1;
+    List<Map<String, dynamic>> interestRatePeriods;
+    try {
+      interestRatePeriods = parseInterestRatePeriods(
+        values['interestRatePeriods'],
+      );
+    } on FormatException catch (error) {
+      _notice(error.message);
+      return;
+    }
+    if (values['name']!.isEmpty ||
+        _number(values['balance']) < 0 ||
+        !creditLimit.isFinite ||
+        creditLimit < 0 ||
+        !interestRate.isFinite ||
+        interestRate < 0 ||
+        interestRate > 1000 ||
+        interestGraceDays < 0 ||
+        interestGraceDays > 3650 ||
+        (values['interestEnabled'] == 'Enabled' && interestRate <= 0)) {
+      _notice(
+        'Enter a name, valid opening balance, credit limit, and interest terms. Enabled interest needs a rate above 0%; grace days must be from 0 to 3650.',
+      );
       return;
     }
     final type = values.remove('_type');
+    final contactValues = Map<String, String>.from(values)
+      ..remove('interestEnabled')
+      ..remove('interestRate')
+      ..remove('interestRatePeriods')
+      ..remove('interestGraceDays')
+      ..remove('interestCalculationFrom')
+      ..remove('interestDayBasis');
     final draft = _draft();
     (draft['contacts'] as List).insert(0, {
       'id': _id(),
-      ...values,
+      ...contactValues,
+      'creditLimit': creditLimit,
+      'interestSettings': {
+        'enabled': values['interestEnabled'] == 'Enabled',
+        'annualRate': interestRate,
+        'ratePeriods': interestRatePeriods,
+        'graceDays': interestGraceDays,
+        'calculateFrom': values['interestCalculationFrom'] ?? 'Due date',
+        'dayBasis': values['interestDayBasis'] == '360 days' ? 360 : 365,
+      },
       'type': type,
       'balance': type == 'Supplier'
           ? -_number(values['balance']).abs()
@@ -4486,6 +7425,18 @@ class _AppHomeState extends ConsumerState<AppHome> {
       _notice('Enter a 3-letter currency code, such as INR.');
       return;
     }
+    final existingCurrency = baseCurrencyCode(data);
+    final hasPostedAmounts =
+        (data['sales'] as List? ?? const []).isNotEmpty ||
+        (data['purchases'] as List? ?? const []).isNotEmpty ||
+        (data['payments'] as List? ?? const []).isNotEmpty ||
+        (data['journals'] as List? ?? const []).isNotEmpty;
+    if (currency != existingCurrency && hasPostedAmounts) {
+      _notice(
+        'The base currency is locked after the first accounting entry. Create a new business workspace to use a different base currency.',
+      );
+      return;
+    }
     draft['business'] = {
       ...business,
       ...values,
@@ -4499,6 +7450,180 @@ class _AppHomeState extends ConsumerState<AppHome> {
       action: 'Business profile updated',
       detail: values['name']!,
     );
+  }
+
+  Future<void> _manageExchangeRates() async {
+    if (!_can('settings')) {
+      _notice('Your account cannot manage exchange rates.');
+      return;
+    }
+    final today = DateTime.now();
+    final values = await _fieldsDialog(
+      'Add foreign exchange rate',
+      [
+        ('currency', 'Foreign currency code (e.g. USD)'),
+        ('rate', '1 foreign unit in ${baseCurrencyCode(data)}'),
+        ('effectiveDate', 'Effective date (YYYY-MM-DD)'),
+      ],
+      initial: {
+        'currency': 'USD',
+        'rate': '',
+        'effectiveDate':
+            '${today.year.toString().padLeft(4, '0')}-${today.month.toString().padLeft(2, '0')}-${today.day.toString().padLeft(2, '0')}',
+      },
+    );
+    if (values == null) return;
+    final code = values['currency']!.trim().toUpperCase();
+    final rate = double.tryParse(values['rate']!.trim());
+    final date = DateTime.tryParse(values['effectiveDate']!.trim());
+    if (!RegExp(r'^[A-Z]{3}$').hasMatch(code) ||
+        rate == null ||
+        !rate.isFinite ||
+        rate <= 0 ||
+        date == null) {
+      _notice('Enter a three-letter currency, positive rate, and valid date.');
+      return;
+    }
+    final draft = _draft();
+    final settings = Map<String, dynamic>.from(
+      draft['settings'] as Map? ?? const {},
+    );
+    try {
+      settings['exchangeRates'] = saveExchangeRate(
+        existing: (settings['exchangeRates'] as List? ?? const [])
+            .whereType<Map>()
+            .toList(),
+        currency: code,
+        rate: rate,
+        effectiveDate: date,
+        recordedAt: DateTime.now(),
+        actor: currentUser['username'] ?? 'Owner',
+        baseCurrency: baseCurrencyCode(draft),
+      );
+    } on FormatException catch (error) {
+      _notice(error.message);
+      return;
+    }
+    draft['settings'] = settings;
+    await _commit(
+      draft,
+      action: 'Foreign exchange rate saved',
+      detail:
+          '1 $code = ${_money(rate)} ${baseCurrencyCode(draft)} · ${values['effectiveDate']}',
+    );
+  }
+
+  Future<void> _revalueForeignBalances() async {
+    if (!_can('settings')) {
+      _notice('Your account cannot post foreign-currency revaluations.');
+      return;
+    }
+    final now = DateTime.now();
+    final date = await showDatePicker(
+      context: context,
+      initialDate: now,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+      helpText: 'Select the balance-sheet revaluation date',
+    );
+    if (date == null) return;
+    late final List<Map<String, dynamic>> rows;
+    try {
+      rows = foreignCurrencyRevaluationRows(
+        data,
+        asOf: date,
+      ).where((row) => _number(row['adjustment']).abs() >= 0.01).toList();
+    } on FormatException catch (error) {
+      _notice(error.message);
+      return;
+    }
+    if (rows.isEmpty) {
+      _notice('No foreign-currency balances need revaluation on that date.');
+      return;
+    }
+    if (!mounted) return;
+    final base = baseCurrencyCode(data);
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Review foreign balance revaluation'),
+        content: SizedBox(
+          width: 560,
+          height: 420,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '${_date(date.toIso8601String())} · ${rows.length} open documents · saved rates only. Posting updates A/R or A/P and the foreign-exchange gain/loss accounts in $base.',
+              ),
+              const SizedBox(height: 12),
+              Expanded(
+                child: ListView(
+                  children: rows.map((row) {
+                    final delta = _number(row['adjustment']);
+                    final label = delta > 0
+                        ? (row['kind'] == 'Receivable'
+                              ? 'receivable increase / gain'
+                              : 'payable increase / loss')
+                        : (row['kind'] == 'Receivable'
+                              ? 'receivable decrease / loss'
+                              : 'payable decrease / gain');
+                    return ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        '${row['number']} · ${row['contact']} · ${row['kind']}',
+                      ),
+                      subtitle: Text(
+                        '${row['currency']} ${_number(row['foreignOutstanding']).toStringAsFixed(2)} × ${_number(row['currentRate']).toStringAsFixed(6)} · $label',
+                      ),
+                      trailing: Text(_money(delta.abs())),
+                    );
+                  }).toList(),
+                ),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'This is an unrealized period-end journal. Later exchange-rate changes create a new adjustment; settlement records the realized difference.',
+                style: TextStyle(color: muted, fontSize: 12),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Post revaluation'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || accepted != true) return;
+    try {
+      final result = postForeignCurrencyRevaluation(
+        source: data,
+        asOf: date,
+        actor: '${currentUser['username'] ?? 'Owner'}',
+      );
+      if (result.rows.isEmpty) {
+        _notice('No revaluation journal was required.');
+        return;
+      }
+      await _commit(
+        result.data,
+        action: 'Foreign balances revalued',
+        detail:
+            '${result.reference} · ${result.rows.length} documents · ${_money(result.totalAdjustment)} net A/R and A/P adjustment',
+      );
+    } on FormatException catch (error) {
+      _notice(error.message);
+    } catch (error) {
+      _notice('The revaluation was not saved. $error');
+    }
   }
 
   Future<void> _configureWhatsApp() async {
@@ -4666,6 +7791,70 @@ class _AppHomeState extends ConsumerState<AppHome> {
           'Settings were saved, but WhatsApp could not verify the connection: ${_safeWhatsAppError(error)}',
         );
       }
+    }
+  }
+
+  Future<void> _configureChequeLayout() async {
+    if (!_can('settings')) return;
+    final saved = (data['settings'] as Map?)?['chequeLayout'] as Map?;
+    final values = await _fieldsDialog('Cheque alignment in millimetres', [
+      ('widthMm', 'Paper width'), ('heightMm', 'Paper height'),
+      for (final field in const {'payee':'Payee', 'date':'Date', 'words':'Amount in words', 'amount':'Amount in figures'}.entries) ...[
+        ('${field.key}X', '${field.value} from left edge'),
+        ('${field.key}Y', '${field.value} from top edge'),
+      ],
+    ], initial: {...defaultChequeLayout, ...?saved});
+    if (values == null || !mounted || !_can('settings')) return;
+    try {
+      final layout = normalizedChequeLayout(values);
+      final draft = _draft();
+      (draft['settings'] as Map)['chequeLayout'] = layout;
+      await _commit(draft, action: 'Cheque alignment saved', detail: '${layout['widthMm']} × ${layout['heightMm']} mm');
+    } on FormatException catch (error) {
+      _notice(error.message);
+    }
+  }
+
+  bool _chequePrintBusy = false;
+
+  Future<void> _printChequePayment(Map selected) async {
+    if (_chequePrintBusy || !_can('payments')) return;
+    _chequePrintBusy = true;
+    final originalWorkspace = workspace;
+    try {
+      final payment = (data['payments'] as List).whereType<Map>().singleWhere(
+        (row) => row['id'] == selected['id'] && row['type'] == 'Paid' &&
+            row['paymentMode'] == 'Cheque' && row['legacyImported'] != true,
+      );
+      final layout = normalizedChequeLayout((data['settings'] as Map?)?['chequeLayout'] as Map?);
+      final count = (payment['chequePrintCount'] as num?)?.toInt() ?? 0;
+      final number = '${payment['chequeNumber']}';
+      final approved = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+        title: Text(count == 0 ? 'Print cheque $number?' : 'Reprint cheque $number?'),
+        content: Text('${payment['chequePayee']} · ${baseCurrencyCode(data)} ${payment['amount']}\n${chequeDateLabel(payment['chequeDate'])}\nPrevious print jobs: $count. Load matching stationery and choose actual size in Windows.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Open printer dialog')),
+        ],
+      ));
+      if (approved != true || !mounted || !ready || workspace != originalWorkspace || !_can('payments')) return;
+      final bytes = await buildChequePrintPdf(business: data['business'], payment: payment, layout: layout);
+      if (!mounted || !ready || workspace != originalWorkspace || !_can('payments')) return;
+      final accepted = await Printing.layoutPdf(
+        name: 'Cheque $number', dynamicLayout: false,
+        format: PdfPageFormat(layout['widthMm']! * PdfPageFormat.mm, layout['heightMm']! * PdfPageFormat.mm),
+        onLayout: (_) async => bytes,
+      );
+      if (!accepted || !mounted || !ready || workspace != originalWorkspace) return;
+      final draft = _draft();
+      final row = (draft['payments'] as List).whereType<Map>().singleWhere((p) => p['id'] == payment['id']);
+      row['chequePrintCount'] = ((row['chequePrintCount'] as num?)?.toInt() ?? 0) + 1;
+      await _commit(draft, action: 'Cheque submitted to printer', detail: 'Cheque $number · job ${row['chequePrintCount']}');
+      _notice('Cheque submitted to the Windows printer.');
+    } catch (error) {
+      _notice('Check the Windows print queue before retrying. $error');
+    } finally {
+      _chequePrintBusy = false;
     }
   }
 
@@ -5632,6 +8821,7 @@ class _AppHomeState extends ConsumerState<AppHome> {
 
   Future<void> _editContact(Map contact) async {
     if (!_can('editContacts')) return;
+    final interest = (contact['interestSettings'] as Map?) ?? const {};
     final values = await _fieldsDialog(
       'Edit ${contact['type'].toString().toLowerCase()}',
       [
@@ -5642,12 +8832,57 @@ class _AppHomeState extends ConsumerState<AppHome> {
         ('pincode', 'PIN code'),
         ('gstin', 'GSTIN'),
         ('gstState', 'GST state code (e.g. 07)'),
+        ('creditLimit', 'Credit limit (₹; 0 = no limit)'),
+        ('interestEnabled', 'Interest calculation'),
+        ('interestRate', 'Annual interest rate (%)'),
+        ('interestRatePeriods', 'Rate changes (YYYY-MM-DD=rate; ...)'),
+        ('interestGraceDays', 'Grace days after due date'),
+        ('interestCalculationFrom', 'Calculate from'),
+        ('interestDayBasis', 'Day-count basis'),
       ],
-      initial: contact,
+      initial: {
+        ...contact,
+        'interestEnabled': interest['enabled'] == true ? 'Enabled' : 'Disabled',
+        'interestRate': '${interest['annualRate'] ?? 0}',
+        'interestRatePeriods': interestRatePeriodsText(interest['ratePeriods']),
+        'interestGraceDays': '${interest['graceDays'] ?? 0}',
+        'interestCalculationFrom': interest['calculateFrom'] == 'Invoice date'
+            ? 'Invoice date'
+            : 'Due date',
+        'interestDayBasis': interest['dayBasis'] == 360
+            ? '360 days'
+            : '365 days',
+      },
+      selectOptions: const {
+        'interestEnabled': ['Disabled', 'Enabled'],
+        'interestCalculationFrom': ['Due date', 'Invoice date'],
+        'interestDayBasis': ['365 days', '360 days'],
+      },
     );
     if (values == null) return;
-    if (values['name']!.isEmpty) {
-      _notice('Enter a name.');
+    final creditLimit = _number(values['creditLimit']);
+    final interestRate = double.tryParse(values['interestRate'] ?? '') ?? -1;
+    final interestGraceDays =
+        int.tryParse(values['interestGraceDays'] ?? '') ?? -1;
+    List<Map<String, dynamic>> interestRatePeriods;
+    try {
+      interestRatePeriods = parseInterestRatePeriods(
+        values['interestRatePeriods'],
+      );
+    } on FormatException catch (error) {
+      _notice(error.message);
+      return;
+    }
+    if (values['name']!.isEmpty ||
+        !creditLimit.isFinite ||
+        creditLimit < 0 ||
+        !interestRate.isFinite ||
+        interestRate < 0 ||
+        interestRate > 1000 ||
+        interestGraceDays < 0 ||
+        interestGraceDays > 3650 ||
+        (values['interestEnabled'] == 'Enabled' && interestRate <= 0)) {
+      _notice('Enter a name and valid credit and interest terms.');
       return;
     }
     final draft = _draft();
@@ -5666,6 +8901,15 @@ class _AppHomeState extends ConsumerState<AppHome> {
     ]) {
       updated[field] = values[field] ?? '';
     }
+    updated['creditLimit'] = creditLimit;
+    updated['interestSettings'] = {
+      'enabled': values['interestEnabled'] == 'Enabled',
+      'annualRate': interestRate,
+      'ratePeriods': interestRatePeriods,
+      'graceDays': interestGraceDays,
+      'calculateFrom': values['interestCalculationFrom'] ?? 'Due date',
+      'dayBasis': values['interestDayBasis'] == '360 days' ? 360 : 365,
+    };
     for (final record in [
       ...draft['sales'],
       ...draft['purchases'],
@@ -5691,6 +8935,16 @@ class _AppHomeState extends ConsumerState<AppHome> {
         ? contactBalance > 0
         : contactBalance < 0;
     final balanceLabel = hasAdvance ? 'Advance' : 'Balance';
+    final creditLimit = contactCreditLimit(contact);
+    final interestSettings = (contact['interestSettings'] as Map?) ?? const {};
+    final interestSummary = interestSettings['enabled'] == true
+        ? 'Interest ${_number(interestSettings['annualRate']).toStringAsFixed(2)}% p.a. · ${interestSettings['graceDays'] ?? 0} grace days · ${interestSettings['calculateFrom'] ?? 'Due date'}'
+        : 'Interest calculation disabled';
+    final creditExposure = contactCreditExposure(contact);
+    final creditSummary = creditLimit == 0
+        ? 'Credit limit: No limit'
+        : 'Credit exposure ${_money(creditExposure)} / ${_money(creditLimit)} · '
+              '${creditExposure > creditLimit ? 'Over by ${_money(creditExposure - creditLimit)}' : 'Available ${_money(creditLimit - creditExposure)}'}';
     final lastActivity = history.isEmpty
         ? 'No recorded activity'
         : _date(history.first['date']);
@@ -5712,6 +8966,10 @@ class _AppHomeState extends ConsumerState<AppHome> {
               Text(
                 '$balanceLabel ${_money(contactBalance.abs())} · Last activity $lastActivity',
               ),
+              const SizedBox(height: 4),
+              Text(creditSummary),
+              const SizedBox(height: 4),
+              Text(interestSummary),
               const SizedBox(height: 14),
               Flexible(
                 child: history.isEmpty
@@ -5775,6 +9033,7 @@ class _AppHomeState extends ConsumerState<AppHome> {
           ...data['sales'],
           ...data['purchases'],
           ...data['payments'],
+          ...(data['interestCharges'] as List? ?? const []),
           ...(data['orders'] as List? ?? const []),
         ].any((r) => r['contactId'] == contact['id']) ||
         (contact['balance'] as num? ?? 0) != 0;
@@ -5841,16 +9100,26 @@ class _AppHomeState extends ConsumerState<AppHome> {
     );
     if (values == null) return;
     final amount = double.tryParse(values['amount'] ?? '');
+    if (amount == null || !amount.isFinite || amount <= 0) {
+      _notice('Enter an expense amount greater than zero.');
+      return;
+    }
+    final costAllocations = await _chooseCostAllocations(
+      total: amount,
+      title: 'Allocate ${values['category']} expense',
+    );
+    if (costAllocations == null || !mounted) return;
     try {
       final result = createExpense(
         data,
         ExpenseInput(
           category: values['category'] ?? '',
-          amount: amount ?? double.nan,
+          amount: amount,
           paymentMode: values['paymentMode'] ?? '',
           createdAt: DateTime.now(),
           actor: '${currentUser['username'] ?? 'Owner'}',
           note: values['note'] ?? '',
+          costAllocations: costAllocations,
         ),
       );
       await _commit(
@@ -5874,14 +9143,22 @@ class _AppHomeState extends ConsumerState<AppHome> {
       return;
     }
     final direction = '${payment['type']}';
+    final baseCode = baseCurrencyCode(data);
     final invoiceKey = direction == 'Received' ? 'sales' : 'purchases';
-    final openInvoices = (data[invoiceKey] as List).cast<Map>().where((
-      invoice,
-    ) {
-      final due =
-          _number(invoice['amount']) -
-          _number(invoice['returnedAmount']) -
-          _number(invoice['paid']);
+    final contactType = direction == 'Received' ? 'Customer' : 'Supplier';
+    final availableInvoices = [
+      ...(data[invoiceKey] as List).cast<Map>(),
+      ...(data['interestCharges'] as List? ?? const []).whereType<Map>().where(
+        (charge) => charge['contactType'] == contactType,
+      ),
+    ];
+    final openInvoices = availableInvoices.where((invoice) {
+      final invoiceCurrency = '${invoice['currency'] ?? baseCode}'
+          .toUpperCase();
+      if (invoiceCurrency != baseCode && invoice['foreignAmount'] == null) {
+        return false;
+      }
+      final due = baseInvoiceOutstanding(invoice);
       return invoice['contactId'] == payment['contactId'] &&
           invoice['legacyImported'] != true &&
           due > 0;
@@ -5903,15 +9180,19 @@ class _AppHomeState extends ConsumerState<AppHome> {
               child: ListView(
                 children: openInvoices.map((invoice) {
                   final id = '${invoice['id']}';
-                  final due =
-                      _number(invoice['amount']) -
-                      _number(invoice['returnedAmount']) -
-                      _number(invoice['paid']);
+                  final invoiceCurrency = '${invoice['currency'] ?? baseCode}'
+                      .toUpperCase();
+                  final due = invoiceCurrency == baseCode
+                      ? baseInvoiceOutstanding(invoice)
+                      : foreignInvoiceOutstanding(
+                          invoice: invoice,
+                          baseCurrency: baseCode,
+                        );
                   return CheckboxListTile(
                     value: selectedIds.contains(id),
                     title: Text('${invoice['number']}'),
                     subtitle: Text(
-                      '${_date(invoice['date'])} · open ${_money(due)}',
+                      '${_date(invoice['date'])} · open $invoiceCurrency ${due.toStringAsFixed(2)}',
                     ),
                     onChanged: (checked) => refresh(() {
                       if (checked == true) {
@@ -5985,6 +9266,15 @@ class _AppHomeState extends ConsumerState<AppHome> {
     String person = '${defaultPerson['id']}';
     String type = defaultPerson['type'] == 'Supplier' ? 'Paid' : 'Received';
     String paymentMode = 'Cash';
+    final baseCode = baseCurrencyCode(data);
+    final availableCurrencies = configuredCurrencyCodes(data);
+    String paymentCurrency = baseCode;
+    final paymentRateText = TextEditingController(text: '1');
+    double? paymentRate() {
+      final rate = double.tryParse(paymentRateText.text.trim());
+      return rate != null && rate.isFinite && rate > 0 ? rate : null;
+    }
+
     final business = data['business'] as Map? ?? const {};
     final registrations = gstRegistrationsForBusiness(business);
     String advanceBusinessGstin = registrations.isEmpty
@@ -6001,6 +9291,9 @@ class _AppHomeState extends ConsumerState<AppHome> {
     var allocationChosen = false;
     final amount = TextEditingController();
     final note = TextEditingController();
+    final chequeNumber = TextEditingController();
+    final chequePayee = TextEditingController(text: '${defaultPerson['name']}');
+    var chequeDate = DateTime.now();
     final result = await showDialog<Map<String, dynamic>>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -6033,6 +9326,10 @@ class _AppHomeState extends ConsumerState<AppHome> {
                       type = selectedPerson['type'] == 'Supplier'
                           ? 'Paid'
                           : 'Received';
+                      chequePayee.text = '${selectedPerson['name'] ?? ''}';
+                      if (type != 'Paid' && paymentMode == 'Cheque') {
+                        paymentMode = 'Cash';
+                      }
                       serviceAdvancePos.text =
                           '${selectedPerson['gstState'] ?? business['gstState'] ?? ''}';
                     }),
@@ -6055,14 +9352,69 @@ class _AppHomeState extends ConsumerState<AppHome> {
                       type = v!;
                       selectedInvoiceIds = {};
                       allocationChosen = false;
+                      if (type != 'Paid' && paymentMode == 'Cheque') {
+                        paymentMode = 'Cash';
+                      }
                     }),
                     decoration: const InputDecoration(labelText: 'Direction'),
                   ),
                   const SizedBox(height: 12),
+                  if (availableCurrencies.length > 1) ...[
+                    DropdownButtonFormField<String>(
+                      initialValue: paymentCurrency,
+                      items: availableCurrencies
+                          .map(
+                            (code) => DropdownMenuItem(
+                              value: code,
+                              child: Text(code),
+                            ),
+                          )
+                          .toList(),
+                      decoration: const InputDecoration(
+                        labelText: 'Payment currency',
+                      ),
+                      onChanged: paymentMode == 'Cheque' ? null : (code) {
+                        if (code == null) return;
+                        refresh(() {
+                          paymentCurrency = code;
+                          if (code == baseCode) {
+                            paymentRateText.text = '1';
+                          } else {
+                            try {
+                              paymentRateText.text = exchangeRateForDate(
+                                data: data,
+                                currency: code,
+                                date: DateTime.now(),
+                              ).toString();
+                            } on FormatException {
+                              paymentRateText.clear();
+                            }
+                          }
+                          selectedInvoiceIds = {};
+                          allocationChosen = false;
+                        });
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                    if (paymentCurrency != baseCode)
+                      TextField(
+                        controller: paymentRateText,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: InputDecoration(
+                          labelText: '1 $paymentCurrency in $baseCode',
+                        ),
+                        onChanged: (_) => refresh(() {}),
+                      ),
+                    if (paymentCurrency != baseCode) const SizedBox(height: 12),
+                  ],
                   TextField(
                     controller: amount,
                     keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'Amount (₹)'),
+                    decoration: InputDecoration(
+                      labelText: 'Amount ($paymentCurrency)',
+                    ),
                   ),
                   const SizedBox(height: 12),
                   TextField(
@@ -6074,19 +9426,72 @@ class _AppHomeState extends ConsumerState<AppHome> {
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
                     initialValue: paymentMode,
-                    items: const ['Cash', 'Bank', 'UPI']
+                    items: [
+                      'Cash',
+                      'Bank',
+                      'UPI',
+                      if (type == 'Paid') 'Cheque',
+                    ]
                         .map(
                           (mode) =>
                               DropdownMenuItem(value: mode, child: Text(mode)),
                         )
                         .toList(),
-                    onChanged: (mode) =>
-                        refresh(() => paymentMode = mode ?? 'Cash'),
+                    onChanged: (mode) => refresh(() {
+                      paymentMode = mode ?? 'Cash';
+                      if (paymentMode == 'Cheque') {
+                        paymentCurrency = baseCode;
+                        paymentRateText.text = '1';
+                        selectedInvoiceIds = {};
+                        allocationChosen = false;
+                      }
+                    }),
                     decoration: const InputDecoration(
                       labelText: 'Payment mode',
                     ),
                   ),
-                  if (type == 'Received') ...[
+                  if (type == 'Paid' && paymentMode == 'Cheque') ...[
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: chequeNumber,
+                      decoration: const InputDecoration(
+                        labelText: 'Cheque number',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: chequePayee,
+                      decoration: const InputDecoration(
+                        labelText: 'Payee name on cheque',
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: OutlinedButton.icon(
+                        onPressed: () async {
+                          final chosen = await showDatePicker(
+                            context: ctx,
+                            initialDate: chequeDate,
+                            firstDate: DateTime(1900),
+                            lastDate: DateTime.now(),
+                          );
+                          if (chosen != null) {
+                            refresh(() => chequeDate = chosen);
+                          }
+                        },
+                        icon: const Icon(Icons.calendar_today_outlined),
+                        label: Text(
+                          'Cheque date: ${chequeDate.day.toString().padLeft(2, '0')}/${chequeDate.month.toString().padLeft(2, '0')}/${chequeDate.year}',
+                        ),
+                      ),
+                    ),
+                    const Text(
+                      'Cheque payments use the base-currency Bank ledger. Future-dated cheques are not posted here.',
+                      style: TextStyle(color: muted, fontSize: 12),
+                    ),
+                  ],
+                  if (type == 'Received' && paymentCurrency == baseCode) ...[
                     const SizedBox(height: 8),
                     CheckboxListTile(
                       contentPadding: EdgeInsets.zero,
@@ -6169,14 +9574,28 @@ class _AppHomeState extends ConsumerState<AppHome> {
                         final invoiceKey = type == 'Received'
                             ? 'sales'
                             : 'purchases';
+                        final contactType = type == 'Received'
+                            ? 'Customer'
+                            : 'Supplier';
+                        final selectableInvoices = [
+                          ...(data[invoiceKey] as List).cast<Map>(),
+                          ...(data['interestCharges'] as List? ?? const [])
+                              .whereType<Map>()
+                              .where(
+                                (charge) =>
+                                    charge['contactType'] == contactType,
+                              ),
+                        ];
                         final openInvoices =
-                            (data[invoiceKey] as List).cast<Map>().where((
-                              invoice,
-                            ) {
-                              final due =
-                                  _number(invoice['amount']) -
-                                  _number(invoice['returnedAmount']) -
-                                  _number(invoice['paid']);
+                            selectableInvoices.where((invoice) {
+                              final invoiceCurrency =
+                                  '${invoice['currency'] ?? baseCode}'
+                                      .toUpperCase();
+                              if (invoiceCurrency != baseCode &&
+                                  invoice['foreignAmount'] == null) {
+                                return false;
+                              }
+                              final due = baseInvoiceOutstanding(invoice);
                               return invoice['contactId'] == person &&
                                   invoice['legacyImported'] != true &&
                                   due > 0;
@@ -6205,19 +9624,25 @@ class _AppHomeState extends ConsumerState<AppHome> {
                                       : ListView(
                                           children: openInvoices.map((invoice) {
                                             final id = '${invoice['id']}';
+                                            final invoiceCurrency =
+                                                '${invoice['currency'] ?? baseCode}'
+                                                    .toUpperCase();
                                             final outstanding =
-                                                _number(invoice['amount']) -
-                                                _number(
-                                                  invoice['returnedAmount'],
-                                                ) -
-                                                _number(invoice['paid']);
+                                                invoiceCurrency == baseCode
+                                                ? baseInvoiceOutstanding(
+                                                    invoice,
+                                                  )
+                                                : foreignInvoiceOutstanding(
+                                                    invoice: invoice,
+                                                    baseCurrency: baseCode,
+                                                  );
                                             return CheckboxListTile(
                                               value: pending.contains(id),
                                               title: Text(
                                                 '${invoice['number']}',
                                               ),
                                               subtitle: Text(
-                                                '${_date(invoice['date'])} · open ${_money(outstanding)}',
+                                                '${_date(invoice['date'])} · open $invoiceCurrency ${outstanding.toStringAsFixed(2)}',
                                               ),
                                               onChanged: (checked) =>
                                                   pickRefresh(() {
@@ -6281,6 +9706,8 @@ class _AppHomeState extends ConsumerState<AppHome> {
                 'person': person,
                 'type': type,
                 'amount': amount.text,
+                'currencyCode': paymentCurrency,
+                'exchangeRate': paymentRate() ?? 0,
                 'note': note.text,
                 'paymentMode': paymentMode,
                 'invoiceIds': selectedInvoiceIds.toList(),
@@ -6291,6 +9718,11 @@ class _AppHomeState extends ConsumerState<AppHome> {
                 'advanceTaxRate': serviceAdvanceRate.text.trim(),
                 'advanceTaxableValue': serviceAdvanceTaxable.text.trim(),
                 'advanceCess': serviceAdvanceCess.text.trim(),
+                if (type == 'Paid' && paymentMode == 'Cheque') ...{
+                  'chequeNumber': chequeNumber.text,
+                  'chequePayee': chequePayee.text,
+                  'chequeDate': chequeDate.toIso8601String(),
+                },
               }),
               child: const Text('Save'),
             ),
@@ -6304,11 +9736,25 @@ class _AppHomeState extends ConsumerState<AppHome> {
       _notice('Enter an amount greater than zero.');
       return;
     }
-    final value = (parsedAmount * 100).roundToDouble() / 100;
-    if (value <= 0) {
+    final currency = normalizeCurrencyCode('${result['currencyCode']}');
+    final rate = currency == baseCode ? 1.0 : _number(result['exchangeRate']);
+    if (!rate.isFinite || rate <= 0) {
+      paymentRateText.dispose();
+      _notice('Enter a positive exchange rate for this payment.');
+      return;
+    }
+    final foreignValue = roundForeignAmount(parsedAmount, currency);
+    final value = convertForeignToBase(
+      amount: foreignValue,
+      exchangeRate: rate,
+      baseCurrency: baseCode,
+    );
+    if (foreignValue <= 0 || value <= 0) {
+      paymentRateText.dispose();
       _notice('Payment must be at least one paisa.');
       return;
     }
+    paymentRateText.dispose();
     final draft = _draft();
     final contact = (draft['contacts'] as List).firstWhere(
       (p) => p['id'] == result['person'],
@@ -6320,34 +9766,57 @@ class _AppHomeState extends ConsumerState<AppHome> {
       );
       return;
     }
-    contact['balance'] = _money(
-      ((contact['balance'] as num? ?? 0).toDouble() +
-          (result['type'] == 'Received' ? -value : value)),
-    );
     final invoiceKey = result['type'] == 'Received' ? 'sales' : 'purchases';
     late final PaymentAllocationResult allocation;
     late final List<Map<String, dynamic>> paymentEntries;
     try {
-      allocation = allocatePaymentToInvoices(
-        invoices: (draft[invoiceKey] as List).cast<Map>(),
+      final candidates = [
+        ...(draft[invoiceKey] as List).cast<Map>(),
+        ...(draft['interestCharges'] as List? ?? const [])
+            .whereType<Map>()
+            .where((charge) => charge['contactType'] == contact['type']),
+      ];
+      final selectedIds = (result['invoiceIds'] as List? ?? const [])
+          .map((id) => '$id')
+          .toSet();
+      allocation = allocateForeignPaymentToInvoices(
+        invoices: candidates,
         contactId: '${contact['id']}',
         direction: '${result['type']}',
-        amount: value,
-        selectedInvoiceIds: (result['invoiceIds'] as List? ?? const [])
-            .map((id) => '$id')
-            .toSet(),
+        amount: foreignValue,
+        exchangeRate: rate,
+        currency: currency,
+        baseCurrency: baseCode,
+        data: draft,
+        asOf: DateTime.now(),
+        selectedInvoiceIds: selectedIds,
         restrictToSelection: result['allocationChosen'] == true,
       );
-      paymentEntries = paymentJournalEntries(
+      paymentEntries = foreignPaymentJournalEntries(
         direction: '${result['type']}',
         amount: value,
-        allocated: value - allocation.unallocated,
+        allocated: allocation.allocations.fold<double>(
+          0,
+          (sum, item) => sum + _number(item['amount']),
+        ),
+        unallocated: allocation.unallocated,
+        realizedFxGain: allocation.realizedFxGain,
         paymentMode: '${result['paymentMode']}',
       );
     } on FormatException catch (error) {
       _notice(error.message);
       return;
     }
+    final balanceEffect =
+        allocation.unallocated +
+        allocation.allocations.fold<double>(
+          0,
+          (sum, item) => sum + _number(item['amount']),
+        );
+    contact['balance'] = _money(
+      _number(contact['balance']) +
+          (result['type'] == 'Received' ? -balanceEffect : balanceEffect),
+    );
     Map<String, dynamic>? gstr1ServiceAdvance;
     if (result['reportServiceAdvance'] == true) {
       final pos = '${result['advancePlaceOfSupply']}'.trim().padLeft(2, '0');
@@ -6404,12 +9873,37 @@ class _AppHomeState extends ConsumerState<AppHome> {
       };
     }
     final paymentDate = DateTime.now().toIso8601String();
+    Map<String, String> cheque = {};
+    if (result['paymentMode'] == 'Cheque') {
+      if (result['type'] != 'Paid' || currency != baseCode) {
+        _notice('Choose a supplier payment in the business currency.');
+        return;
+      }
+      try {
+        cheque = validateChequeDetails(
+          chequeNumber: '${result['chequeNumber'] ?? ''}', payee: '${result['chequePayee'] ?? ''}',
+          chequeDate: '${result['chequeDate'] ?? ''}', amount: value,
+          existingPayments: (draft['payments'] as List).whereType<Map>().toList(), now: DateTime.now(),
+        );
+      } on FormatException catch (error) {
+        _notice(error.message);
+        return;
+      }
+    }
     final paymentRecord = <String, dynamic>{
+      ...cheque,
       'id': _id(),
       'contactId': contact['id'],
       'contact': contact['name'],
       'type': result['type'],
       'amount': value,
+      if (currency != baseCode) ...{
+        'currency': currency,
+        'foreignAmount': foreignValue,
+        'exchangeRate': rate,
+        'foreignUnallocated': allocation.foreignUnallocated,
+        'realizedFxGain': allocation.realizedFxGain,
+      },
       'date': paymentDate,
       'note': result['note'],
       'allocations': allocation.allocations,
@@ -6433,8 +9927,244 @@ class _AppHomeState extends ConsumerState<AppHome> {
     await _commit(
       draft,
       action: 'Payment ${result['type'].toString().toLowerCase()}',
-      detail: '${contact['name']} · ${_money(value)}',
+      detail:
+          '${contact['name']} · $currency ${foreignValue.toStringAsFixed(2)} · ${_money(value)} $baseCode${allocation.realizedFxGain == 0 ? '' : ' · FX ${allocation.realizedFxGain > 0 ? 'gain' : 'loss'} ${_money(allocation.realizedFxGain.abs())}'}',
     );
+  }
+
+  Future<void> _recordInterestCharge(Map row) async {
+    if (!_can('settings')) {
+      _notice('Your account cannot post interest charges.');
+      return;
+    }
+    final amount = _number(row['unpostedInterest']);
+    if (!amount.isFinite || amount <= 0) {
+      _notice('This invoice has no unposted interest.');
+      return;
+    }
+    final approved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Record interest charge'),
+        content: SizedBox(
+          width: 440,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('${row['contact']} · ${row['number']} · ${_money(amount)}'),
+              const SizedBox(height: 12),
+              const Text(
+                'This records a separate customer receivable or supplier payable and a balanced interest journal. GST and TDS are not calculated in this journal; review the applicable tax treatment before recording.',
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Record charge'),
+          ),
+        ],
+      ),
+    );
+    if (approved != true) return;
+    final id = _id();
+    final number = 'INT-${DateTime.now().millisecondsSinceEpoch}';
+    try {
+      final result = recordInterestCharge(
+        data,
+        documentId: '${row['documentId']}',
+        createdAt: DateTime.now(),
+        actor: '${currentUser['username'] ?? 'Owner'}',
+        id: id,
+        number: number,
+      );
+      await _commit(
+        result.data,
+        action: 'Interest charge recorded',
+        detail:
+            '${row['contact']} · ${row['number']} · ${_money(result.amount)}',
+      );
+      _notice('Interest charge ${result.number} recorded.');
+    } on FormatException catch (error) {
+      _notice(error.message);
+    } catch (error) {
+      _notice(
+        'Interest charge could not be recorded. No changes were saved. $error',
+      );
+    }
+  }
+
+  Future<void> _editLedgerInterestRule([Map? existingRule]) async {
+    if (!_can('settings')) {
+      _notice('Your account cannot manage interest rules.');
+      return;
+    }
+    final accounts =
+        chartOfAccounts(data).entries
+            .where((entry) => {'Asset', 'Liability'}.contains(entry.value))
+            .map((entry) => entry.key)
+            .toList()
+          ..sort();
+    if (accounts.isEmpty) {
+      _notice(
+        'Add an Asset or Liability ledger to the chart of accounts first.',
+      );
+      return;
+    }
+    final initialDate = DateTime.now().toIso8601String().split('T').first;
+    final selectedAccount = '${existingRule?['account'] ?? ''}';
+    final initial = <String, String>{
+      'account': accounts.contains(selectedAccount)
+          ? selectedAccount
+          : accounts.first,
+      'enabled': existingRule?['enabled'] == false ? 'Disabled' : 'Enabled',
+      'annualRate': '${existingRule?['annualRate'] ?? ''}',
+      'ratePeriods': interestRatePeriodsText(existingRule?['ratePeriods']),
+      'balanceType': '${existingRule?['balanceType'] ?? 'Either'}',
+      'dayBasis': existingRule?['dayBasis'] == 360 ? '360 days' : '365 days',
+      'startDate': '${existingRule?['startDate'] ?? initialDate}',
+      'includeImportedHistory': existingRule?['includeImportedHistory'] == true
+          ? 'Include imported'
+          : 'Exclude imported',
+      'compounding': existingRule?['compound'] == true ? 'Compound' : 'Simple',
+    };
+    final values = await _fieldsDialog(
+      existingRule == null
+          ? 'Add ledger interest rule'
+          : 'Edit ledger interest rule',
+      [
+        ('account', 'Balance-sheet ledger'),
+        ('enabled', 'Rule status'),
+        ('annualRate', 'Annual interest rate (%)'),
+        ('ratePeriods', 'Rate changes (YYYY-MM-DD=rate; ...)'),
+        ('balanceType', 'Calculate on balance'),
+        ('dayBasis', 'Day-count basis'),
+        ('startDate', 'Start date (YYYY-MM-DD)'),
+        ('includeImportedHistory', 'Imported history'),
+        ('compounding', 'Posted interest treatment'),
+      ],
+      initial: initial,
+      selectOptions: {
+        'account': accounts,
+        'enabled': ['Enabled', 'Disabled'],
+        'balanceType': ['Debit', 'Credit', 'Either'],
+        'dayBasis': ['365 days', '360 days'],
+        'includeImportedHistory': ['Exclude imported', 'Include imported'],
+        'compounding': ['Simple', 'Compound'],
+      },
+    );
+    if (values == null) return;
+    try {
+      final id = '${existingRule?['id'] ?? _id()}';
+      final draft = saveLedgerInterestRule(
+        data,
+        id: id,
+        values: {
+          'account': values['account'],
+          'enabled': values['enabled'] == 'Enabled',
+          'annualRate': _number(values['annualRate']),
+          'ratePeriods': values['ratePeriods'],
+          'balanceType': values['balanceType'],
+          'dayBasis': values['dayBasis'] == '360 days' ? 360 : 365,
+          'startDate': values['startDate'],
+          'includeImportedHistory':
+              values['includeImportedHistory'] == 'Include imported',
+          'compound': values['compounding'] == 'Compound',
+        },
+      );
+      await _commit(
+        draft,
+        action: existingRule == null
+            ? 'Ledger interest rule added'
+            : 'Ledger interest rule edited',
+        detail:
+            '${values['account']} · ${values['annualRate']}% · ${values['balanceType']}',
+      );
+      _notice('Ledger interest rule saved.');
+    } on FormatException catch (error) {
+      _notice(error.message);
+    } catch (error) {
+      _notice(
+        'Could not save the interest rule. No changes were saved. $error',
+      );
+    }
+  }
+
+  Future<void> _recordLedgerInterestCharge(Map row) async {
+    if (!_can('settings')) {
+      _notice('Your account cannot post ledger interest.');
+      return;
+    }
+    final amount = _number(row['unpostedInterest']);
+    if (!amount.isFinite || amount <= 0) {
+      _notice('This ledger has no unposted interest.');
+      return;
+    }
+    final approval = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Post ledger interest'),
+        content: SizedBox(
+          width: 440,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('${row['account']} · ${_money(amount)}'),
+              const SizedBox(height: 12),
+              Text(
+                row['historyComplete'] == true
+                    ? 'This posts a balanced interest journal using the displayed account balance.'
+                    : 'Some imported ledger history is excluded. This posts a balanced interest journal using the available history only.',
+              ),
+              const SizedBox(height: 8),
+              const Text('Review the applicable tax treatment before posting.'),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Post interest'),
+          ),
+        ],
+      ),
+    );
+    if (approval != true) return;
+    final id = _id();
+    final number = 'INTL-${DateTime.now().millisecondsSinceEpoch}';
+    try {
+      final result = recordLedgerInterestCharge(
+        data,
+        ruleId: '${row['ruleId']}',
+        createdAt: DateTime.now(),
+        actor: '${currentUser['username'] ?? 'Owner'}',
+        id: id,
+        number: number,
+      );
+      await _commit(
+        result.data,
+        action: 'Ledger interest posted',
+        detail: '${row['account']} · ${_money(result.amount)}',
+      );
+      _notice('Ledger interest ${result.number} posted.');
+    } on FormatException catch (error) {
+      _notice(error.message);
+    } catch (error) {
+      _notice(
+        'Ledger interest could not be posted. No changes were saved. $error',
+      );
+    }
   }
 
   Future<Map<String, String>?> _fieldsDialog(
@@ -8576,6 +12306,13 @@ class _AppHomeState extends ConsumerState<AppHome> {
               'gstin': ['gstin', 'gstnumber'],
               'gstState': ['gststate', 'statecode', 'placeofsupply'],
               'balance': ['balance', 'due', 'openingbalance'],
+              'creditLimit': [
+                'creditlimit',
+                'maximumcredit',
+                'maxcredit',
+                'creditallowed',
+                'limit',
+              ],
               'balanceSide': [
                 'balanceside',
                 'openingbalanceside',
@@ -8943,6 +12680,18 @@ class _AppHomeState extends ConsumerState<AppHome> {
           }
           final openingBalance = parsedOpeningBalance.signedAmount;
           final openingBalanceAbs = openingBalance.abs();
+          final creditLimit = numeric([
+            'creditLimit',
+            'creditlimit',
+            'maximumcredit',
+            'maxcredit',
+            'creditallowed',
+            'limit',
+          ]);
+          if (!creditLimit.isFinite || creditLimit < 0) {
+            skipped++;
+            continue;
+          }
           final id = _id();
           target.add({
             'id': id,
@@ -8952,6 +12701,7 @@ class _AppHomeState extends ConsumerState<AppHome> {
             'gstin': gstin,
             'gstState': value(['gststate', 'statecode', 'placeofsupply']),
             'balance': openingBalance,
+            'creditLimit': creditLimit,
             'type': contactType,
           });
           if (openingBalanceAbs > 0) {
@@ -10954,12 +14704,10 @@ class _AppHomeState extends ConsumerState<AppHome> {
                                     ],
                                   ),
                                 ),
-                                onTap: isReconciled
-                                    ? null
-                                    : () async {
-                                        await _reviewBankStatementRow(row);
-                                        if (mounted) refresh(() {});
-                                      },
+                                onTap: () async {
+                                  await _reviewBankStatementRow(row);
+                                  if (mounted) refresh(() {});
+                                },
                               );
                             },
                           ),
@@ -11139,6 +14887,47 @@ class _AppHomeState extends ConsumerState<AppHome> {
   }
 
   Future<void> _reviewBankStatementRow(Map statementRow) async {
+    if (statementRow['status'] == 'Reconciled') {
+      final createdVoucher =
+          '${statementRow['createdJournalId'] ?? ''}'.trim().isNotEmpty;
+      final approved = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Undo bank reconciliation?'),
+          content: Text(
+            createdVoucher
+                ? 'This removes the accounting voucher created from this bank statement line and returns the line to unmatched status.'
+                : 'This clears the confirmed match and returns the statement line to unmatched status. The existing accounting voucher stays unchanged.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Undo reconciliation'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || approved != true) return;
+      try {
+        final draft = unreconcileBankStatementRow(
+          source: data,
+          statementRowId: '${statementRow['id']}',
+        );
+        await _commit(
+          draft,
+          action: 'Bank statement reconciliation undone',
+          detail: '${statementRow['date']} · ${statementRow['description']}',
+        );
+        _notice('Bank statement line returned to unmatched status.');
+      } catch (error) {
+        _notice('Could not undo this bank reconciliation. $error');
+      }
+      return;
+    }
     final amount = _number(statementRow['amount']);
     final suggestions = suggestBankStatementMatches(
       data,
@@ -11335,6 +15124,18 @@ class _AppHomeState extends ConsumerState<AppHome> {
       'Sales by customer': 'salesByCustomer',
       'Purchases by supplier': 'purchasesBySupplier',
       'Expenses by category': 'expensesByCategory',
+      'Cost centre profit and loss': 'costCenterProfitAndLoss',
+      'Cost centres': 'costCenters',
+      'Cost categories': 'costCategories',
+      'Budgets': 'budgets',
+      'Budget variance': 'budgetVariance',
+      'Scenarios': 'scenarios',
+      'Scenario vouchers': 'scenarioVouchers',
+      'Scenario comparison': 'scenarioComparison',
+      'Interest calculations': 'interestCalculations',
+      'Interest charges': 'interestCharges',
+      'Ledger interest calculations': 'ledgerInterestCalculations',
+      'Interest ledger charges': 'interestLedgerCharges',
       'Journal ledger': 'journalLedger',
       'Tally voucher history': 'tallyVoucherHistory',
       'Tally import control history': 'tallyImportControls',
@@ -11366,6 +15167,7 @@ class _AppHomeState extends ConsumerState<AppHome> {
       'bankStatementRows',
       'stockMovements',
       'whatsappQueue',
+      'scenarioVouchers',
       'receivables',
       'payables',
       'salesByProduct',
@@ -11373,6 +15175,11 @@ class _AppHomeState extends ConsumerState<AppHome> {
       'purchasesBySupplier',
       'purchasesByProduct',
       'expensesByCategory',
+      'costCenterProfitAndLoss',
+      'scenarioComparison',
+      'interestCharges',
+      'interestLedgerCalculations',
+      'interestLedgerCharges',
       'journalLedger',
       'trialBalance',
       'profitAndLoss',
@@ -11501,7 +15308,8 @@ class _AppHomeState extends ConsumerState<AppHome> {
                     ),
                 ],
                 if (selected == 'trialBalance' ||
-                    selected == 'accountingIntegrity') ...[
+                    selected == 'accountingIntegrity' ||
+                    selected == 'budgetVariance') ...[
                   const SizedBox(height: 8),
                   OutlinedButton(
                     onPressed: () async {
@@ -11955,6 +15763,80 @@ class _AppHomeState extends ConsumerState<AppHome> {
     DateTime? through,
     String? businessGstin,
   }) {
+    if (kind == 'interestCalculations') {
+      final rows = interestCalculationRows(
+        data,
+        asOf: through ?? DateTime.now(),
+      );
+      return [
+        [
+          'Contact',
+          'Type',
+          'Invoice',
+          'Invoice date',
+          'Due date',
+          'Open principal',
+          'Annual rate (%)',
+          'Days',
+          'History detail',
+          'Annual rate periods',
+          'Interest accrued',
+          'Previously charged',
+          'Unposted interest',
+        ],
+        for (final row in rows)
+          [
+            '${row['contact']}',
+            '${row['contactType']}',
+            '${row['number']}',
+            '${row['invoiceDate'] ?? ''}',
+            '${row['dueDate'] ?? ''}',
+            '${row['principal']}',
+            '${row['annualRate']}',
+            '${row['days']}',
+            row['historyComplete'] == true
+                ? 'Dated payments and returns'
+                : 'Missing event detail; invoice-date fallback',
+            (row['ratePeriods'] as List? ?? const [])
+                .whereType<Map>()
+                .map((period) => '${period['from']}: ${period['annualRate']}%')
+                .join('; '),
+            '${row['interest']}',
+            '${row['previouslyCharged']}',
+            '${row['unpostedInterest']}',
+          ],
+      ];
+    }
+    if (kind == 'ledgerInterestCalculations') {
+      final rows = ledgerInterestRows(data, asOf: through ?? DateTime.now());
+      return [
+        [
+          'Ledger',
+          'Balance basis',
+          'Balance',
+          'Annual rate (%)',
+          'Day-count basis',
+          'Days',
+          'History detail',
+          'Interest accrued',
+          'Unposted interest',
+        ],
+        for (final row in rows)
+          [
+            '${row['account']}',
+            '${row['balanceType']}',
+            '${row['balance']}',
+            '${row['annualRate']}',
+            '${row['dayBasis']}',
+            '${row['days']}',
+            row['historyComplete'] == true
+                ? 'Dated journal history'
+                : 'Imported journal detail excluded',
+            '${row['interest']}',
+            '${row['unpostedInterest']}',
+          ],
+      ];
+    }
     if (kind == 'gstOutwardRegister') {
       return buildGstOutwardRegister(data, from: from, through: through);
     }
@@ -12194,6 +16076,208 @@ class _AppHomeState extends ConsumerState<AppHome> {
           ],
       ];
     }
+    if (kind == 'costCenterProfitAndLoss') {
+      final report = costCenterProfitAndLoss(
+        data,
+        from: from ?? DateTime(1900),
+        through: through ?? DateTime.now(),
+      );
+      return [
+        ['Category', 'Cost centre', 'Income', 'Expenses', 'Net profit'],
+        for (final row in report)
+          [
+            '${row['category']}',
+            '${row['center']}',
+            '${row['income']}',
+            '${row['expenses']}',
+            '${row['netProfit']}',
+          ],
+      ];
+    }
+    if (kind == 'budgetVariance') {
+      final report = budgetVarianceReport(
+        data,
+        asOf: through ?? DateTime.now(),
+      );
+      return [
+        [
+          'Budget',
+          'Account',
+          'Account type',
+          'Cost centre',
+          'Period start',
+          'Period end',
+          'Budget',
+          'Plan to date',
+          'Actual to date',
+          'Remaining for period',
+          'Favourable variance',
+          'Status',
+        ],
+        for (final row in report)
+          [
+            '${row['name']}',
+            '${row['account']}',
+            '${row['accountType']}',
+            '${row['costCenter']}',
+            '${row['periodStart']}',
+            '${row['periodEnd']}',
+            '${row['budget']}',
+            '${row['plannedToDate']}',
+            '${row['actualToDate']}',
+            '${row['remainingForPeriod']}',
+            '${row['favorableVariance']}',
+            '${row['status']}',
+          ],
+      ];
+    }
+    if (kind == 'scenarioComparison') {
+      final fromDate = from ?? DateTime(1900);
+      final throughDate = through ?? DateTime.now();
+      final scenarios = (data['scenarios'] as List? ?? const [])
+          .whereType<Map>()
+          .where((scenario) => scenario['active'] != false);
+      const labels = {
+        'income': 'Income',
+        'expenses': 'Expenses',
+        'netProfit': 'Net profit',
+        'assets': 'Assets',
+        'liabilities': 'Liabilities',
+        'equity': 'Equity',
+        'netCashMovement': 'Net cash movement',
+        'closingCashAndBank': 'Closing cash and bank',
+        'receivables': 'Receivables',
+        'payables': 'Payables',
+        'inventoryValue': 'Inventory value',
+      };
+      const keys = [
+        'income',
+        'expenses',
+        'netProfit',
+        'assets',
+        'liabilities',
+        'equity',
+        'netCashMovement',
+        'closingCashAndBank',
+        'receivables',
+        'payables',
+        'inventoryValue',
+      ];
+      final rows = <List<String>>[];
+      for (final scenario in scenarios) {
+        final report = scenarioFinancialComparison(
+          data,
+          '${scenario['id']}',
+          from: fromDate,
+          through: throughDate,
+        );
+        for (final key in keys) {
+          rows.add([
+            '${scenario['name']}',
+            labels[key] ?? '${key[0].toUpperCase()}${key.substring(1)}',
+            '${(report['actual'] as Map)[key]}',
+            '${(report['projected'] as Map)[key]}',
+            '${(report['variance'] as Map)[key]}',
+            '${report['from']}',
+            '${report['through']}',
+          ]);
+        }
+      }
+      return [
+        [
+          'Scenario',
+          'Value',
+          'Actual',
+          'Projected',
+          'Variance',
+          'From',
+          'Through',
+        ],
+        ...rows,
+      ];
+    }
+    if (kind == 'scenarios') {
+      return [
+        ['Name', 'Include actuals', 'Included voucher types', 'Status'],
+        for (final scenario
+            in (data['scenarios'] as List? ?? const []).whereType<Map>())
+          [
+            '${scenario['name'] ?? ''}',
+            scenario['includeActuals'] == false ? 'No' : 'Yes',
+            (scenario['includedVoucherTypes'] as List? ?? const []).join(', '),
+            scenario['active'] == false ? 'Inactive' : 'Active',
+          ],
+      ];
+    }
+    if (kind == 'scenarioVouchers') {
+      final scenarios = {
+        for (final scenario
+            in (data['scenarios'] as List? ?? const []).whereType<Map>())
+          '${scenario['id']}': scenario,
+      };
+      return [
+        [
+          'Scenario',
+          'Type',
+          'Reference',
+          'Date',
+          'Applicable through',
+          'User',
+          'Entries',
+          'Status',
+        ],
+        for (final voucher
+            in (data['scenarioVouchers'] as List? ?? const [])
+                .whereType<Map>()
+                .where(
+                  (voucher) =>
+                      _withinReportRange(voucher['date'], from, through),
+                ))
+          [
+            '${scenarios['${voucher['scenarioId']}']?['name'] ?? ''}',
+            '${voucher['voucherType'] ?? ''}',
+            '${voucher['reference'] ?? ''}',
+            '${voucher['date'] ?? ''}',
+            '${voucher['applicableUntil'] ?? ''}',
+            '${voucher['user'] ?? ''}',
+            jsonEncode(voucher['entries'] ?? const []),
+            voucher['active'] == false ? 'Inactive' : 'Active',
+          ],
+      ];
+    }
+    if (kind == 'budgets') {
+      final chart = chartOfAccounts(data);
+      final centres = {
+        for (final centre
+            in (data['costCenters'] as List? ?? const []).whereType<Map>())
+          '${centre['id']}': centre,
+      };
+      return [
+        [
+          'Name',
+          'Account',
+          'Account type',
+          'Cost centre',
+          'Period start',
+          'Period end',
+          'Amount',
+          'Status',
+        ],
+        for (final budget
+            in (data['budgets'] as List? ?? const []).whereType<Map>())
+          [
+            '${budget['name'] ?? ''}',
+            '${budget['account'] ?? ''}',
+            '${budget['accountType'] ?? chart['${budget['account'] ?? ''}'] ?? ''}',
+            centres['${budget['costCenterId'] ?? ''}']?['name']?.toString() ??
+                'All centres',
+            '${budget['periodStart'] ?? ''}',
+            '${budget['periodEnd'] ?? ''}',
+            '${budget['amount'] ?? ''}',
+            budget['active'] == false ? 'Inactive' : 'Active',
+          ],
+      ];
+    }
     if (kind == 'profitAndLoss' ||
         kind == 'balanceSheet' ||
         kind == 'cashMovement' ||
@@ -12282,12 +16366,7 @@ class _AppHomeState extends ConsumerState<AppHome> {
                 (invoice) => _withinReportRange(invoice['date'], from, through),
               )
               .map((invoice) {
-                final amount =
-                    (_number(invoice['amount']) -
-                            _number(invoice['returnedAmount']) -
-                            _number(invoice['paid']))
-                        .clamp(0, double.infinity)
-                        .toDouble();
+                final amount = baseInvoiceOutstanding(invoice);
                 final due = DateTime.tryParse(
                   '${invoice['dueDate'] ?? invoice['date']}',
                 );
@@ -12673,6 +16752,13 @@ class _AppHomeState extends ConsumerState<AppHome> {
           'Status',
           'Record source',
           'Source voucher',
+          'Currency',
+          'Exchange rate to base',
+          'Foreign unit price',
+          'Foreign discount',
+          'Foreign tax',
+          'Foreign line amount',
+          'Foreign invoice paid',
         ],
         for (final r in records.where(
           (record) => _withinReportRange(record['date'], from, through),
@@ -12700,10 +16786,19 @@ class _AppHomeState extends ConsumerState<AppHome> {
                   : 'Aangan'),
               '${r['sourceVoucherType'] ?? ''} ${r['sourceVoucherNumber'] ?? ''}'
                   .trim(),
+              '${r['currency'] ?? baseCurrencyCode(data)}',
+              '${r['exchangeRate'] ?? 1}',
+              '${line['foreignUnitPrice'] ?? ''}',
+              '${line['foreignDiscount'] ?? ''}',
+              '${line['foreignTax'] ?? ''}',
+              '${line['foreignAmount'] ?? ''}',
+              '${r['foreignPaid'] ?? ''}',
             ],
       ];
     }
     final headers = switch (kind) {
+      'costCenters' => ['Cost centre', 'Category', 'Status'],
+      'costCategories' => ['Category'],
       'bankStatementRows' => [
         'Date',
         'Description',
@@ -12723,9 +16818,47 @@ class _AppHomeState extends ConsumerState<AppHome> {
         'Note',
         'Unallocated',
         'Record source',
+        'Currency',
+        'Exchange rate to base',
+        'Foreign amount',
+        'Foreign unallocated',
+        'Realized FX gain/loss',
+      ],
+      'interestCharges' => [
+        'Reference',
+        'Contact',
+        'Type',
+        'Source invoice',
+        'Amount',
+        'Paid',
+        'Outstanding',
+        'Date',
+        'Due date',
+        'Status',
+        'Created by',
+      ],
+      'interestLedgerCharges' => [
+        'Reference',
+        'Ledger',
+        'Amount',
+        'Balance at posting',
+        'Interest through',
+        'Compound',
+        'Date',
+        'Created by',
       ],
       'expenses' => ['Category', 'Amount', 'Date', 'Note'],
-      'returns' => ['Number', 'Original', 'Contact', 'Kind', 'Amount', 'Date'],
+      'returns' => [
+        'Number',
+        'Original',
+        'Contact',
+        'Kind',
+        'Amount in base',
+        'Date',
+        'Currency',
+        'Exchange rate to base',
+        'Foreign amount',
+      ],
       'stockMovements' => [
         'Date',
         'Product',
@@ -12756,6 +16889,12 @@ class _AppHomeState extends ConsumerState<AppHome> {
         return _withinReportRange(date, from, through);
       }))
         switch (kind) {
+          'costCenters' => [
+            '${r['name']}',
+            '${(data['costCategories'] as List? ?? const []).whereType<Map>().where((category) => category['id'] == r['categoryId']).firstOrNull?['name'] ?? ''}',
+            r['active'] == false ? 'Inactive' : 'Active',
+          ],
+          'costCategories' => ['${r['name']}'],
           'payments' => [
             '${r['sourceVoucherNumber'] ?? r['reference'] ?? ''}',
             '${r['contact']}',
@@ -12767,6 +16906,34 @@ class _AppHomeState extends ConsumerState<AppHome> {
             (r['legacyImported'] == true
                 ? '${r['legacySource'] ?? 'Imported history'}'
                 : 'Aangan'),
+            '${r['currency'] ?? baseCurrencyCode(data)}',
+            '${r['exchangeRate'] ?? 1}',
+            '${r['foreignAmount'] ?? ''}',
+            '${r['foreignUnallocated'] ?? ''}',
+            '${r['realizedFxGain'] ?? ''}',
+          ],
+          'interestCharges' => [
+            '${r['number']}',
+            '${r['contact']}',
+            '${r['contactType']}',
+            '${r['sourceInvoiceNumber'] ?? r['sourceAccount'] ?? ''}',
+            '${r['amount']}',
+            '${r['paid'] ?? 0}',
+            _money(_number(r['amount']) - _number(r['paid'])),
+            '${r['date']}',
+            '${r['dueDate']}',
+            '${r['status']}',
+            '${r['createdBy'] ?? ''}',
+          ],
+          'interestLedgerCharges' => [
+            '${r['number']}',
+            '${r['account']}',
+            '${r['amount']}',
+            '${r['balance']}',
+            '${r['periodThrough']}',
+            r['compound'] == true ? 'Yes' : 'No',
+            '${r['date']}',
+            '${r['createdBy'] ?? ''}',
           ],
           'expenses' => [
             '${r['category']}',
@@ -12781,6 +16948,9 @@ class _AppHomeState extends ConsumerState<AppHome> {
             '${r['kind']}',
             '${r['amount']}',
             '${r['date']}',
+            '${r['currency'] ?? baseCurrencyCode(data)}',
+            '${r['exchangeRate'] ?? 1}',
+            '${r['foreignAmount'] ?? ''}',
           ],
           'stockMovements' => [
             '${r['date']}',

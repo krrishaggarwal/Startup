@@ -152,6 +152,7 @@ OrderResult fulfillOrder({
   required DateTime createdAt,
   required DateTime dueDate,
   required String actor,
+  List<Map<String, dynamic>> costAllocations = const [],
 }) {
   if (!paid.isFinite || paid < 0) {
     throw const FormatException('Enter a valid amount paid now.');
@@ -283,6 +284,7 @@ OrderResult fulfillOrder({
       paymentMode: paid > 0 ? paymentMode : 'Credit',
       dueDate: dueDate,
       businessGstin: '${order['businessGstin'] ?? ''}',
+      costAllocations: kind == 'sale' ? costAllocations : const [],
     ),
   );
   final newOrder = (transaction.data['orders'] as List)

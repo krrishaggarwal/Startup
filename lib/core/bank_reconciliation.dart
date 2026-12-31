@@ -363,6 +363,52 @@ Map<String, dynamic> reconcileBankStatementRow({
   return draft;
 }
 
+/// Reverses a confirmed match. If the bank statement row created the voucher,
+/// remove that exact generated voucher as part of the same operation.
+Map<String, dynamic> unreconcileBankStatementRow({
+  required Map<String, dynamic> source,
+  required String statementRowId,
+}) {
+  final draft = (jsonDecode(jsonEncode(source)) as Map).cast<String, dynamic>();
+  final rows = (draft['bankStatementRows'] as List? ?? const [])
+      .whereType<Map>()
+      .toList();
+  final rowMatches = rows.where((row) => row['id'] == statementRowId).toList();
+  if (rowMatches.length != 1 || rowMatches.single['status'] != 'Reconciled') {
+    throw const FormatException('Choose one reconciled bank statement row.');
+  }
+  final row = rowMatches.single;
+  final createdJournalId = '${row['createdJournalId'] ?? ''}'.trim();
+  if (createdJournalId.isNotEmpty) {
+    final journals = (draft['journals'] as List? ?? const [])
+        .whereType<Map>()
+        .toList();
+    final generated = journals
+        .where((journal) => journal['id'] == createdJournalId)
+        .toList();
+    if (generated.length != 1 ||
+        generated.single['sourceType'] != 'bankStatement' ||
+        generated.single['sourceId'] != statementRowId) {
+      throw const FormatException(
+        'The voucher created from this statement line changed. Review it before undoing reconciliation.',
+      );
+    }
+    (draft['journals'] as List).remove(generated.single);
+  }
+  for (final field in const [
+    'matchedJournalId',
+    'matchedEntryIndex',
+    'matchedReference',
+    'reconciledAt',
+    'reconciledBy',
+    'createdJournalId',
+  ]) {
+    row.remove(field);
+  }
+  row['status'] = 'Unmatched';
+  return draft;
+}
+
 Map<String, dynamic> postBankStatementCategoryJournal({
   required Map<String, dynamic> source,
   required String statementRowId,
@@ -441,6 +487,18 @@ Map<String, dynamic> postBankStatementCategoryJournal({
 DateTime? _parseDay(dynamic raw) {
   if (raw is DateTime) return DateTime(raw.year, raw.month, raw.day);
   final text = '$raw'.trim();
+  final isoDate = RegExp(r'^(\d{4})-(\d{2})-(\d{2})(?:$|[T ].*)$')
+      .firstMatch(text);
+  if (isoDate != null) {
+    final year = int.parse(isoDate[1]!);
+    final month = int.parse(isoDate[2]!);
+    final day = int.parse(isoDate[3]!);
+    final iso = DateTime.tryParse(text);
+    if (iso == null || iso.year != year || iso.month != month || iso.day != day) {
+      return null;
+    }
+    return DateTime(year, month, day);
+  }
   final iso = DateTime.tryParse(text);
   if (iso != null) return DateTime(iso.year, iso.month, iso.day);
   final compact = RegExp(r'^(\d{4})(\d{2})(\d{2})$').firstMatch(text);
@@ -454,6 +512,20 @@ DateTime? _parseDay(dynamic raw) {
         )
       : null;
   if (date == null || date.month < 1 || date.month > 12) return null;
+  final expectedYear = compact != null
+      ? int.parse(compact[1]!)
+      : int.parse(dayFirst![3]!);
+  final expectedMonth = compact != null
+      ? int.parse(compact[2]!)
+      : int.parse(dayFirst![2]!);
+  final expectedDay = compact != null
+      ? int.parse(compact[3]!)
+      : int.parse(dayFirst![1]!);
+  if (date.year != expectedYear ||
+      date.month != expectedMonth ||
+      date.day != expectedDay) {
+    return null;
+  }
   final canonical =
       '${date.year.toString().padLeft(4, '0')}-'
       '${date.month.toString().padLeft(2, '0')}-'

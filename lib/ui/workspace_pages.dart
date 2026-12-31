@@ -87,17 +87,19 @@ class Dashboard extends StatelessWidget {
         })
         .toList();
     final todayStart = DateTime(today.year, today.month, today.day);
-    final overdue = ['sales', 'purchases']
-        .expand((key) => (data[key] as List).cast<Map>())
-        .where((invoice) {
+    final overdue =
+        [
+          ...[
+            'sales',
+            'purchases',
+          ].expand((key) => (data[key] as List).cast<Map>()),
+          ...(data['interestCharges'] as List? ?? const []).whereType<Map>(),
+        ].where((invoice) {
           if (invoice['legacyImported'] == true) return false;
           final dueDate = DateTime.tryParse(
             '${invoice['dueDate'] ?? invoice['date']}',
           );
-          final outstanding =
-              _number(invoice['amount']) -
-              _number(invoice['returnedAmount']) -
-              _number(invoice['paid']);
+          final outstanding = baseInvoiceOutstanding(invoice);
           return outstanding > 0 &&
               dueDate != null &&
               DateTime(
@@ -105,8 +107,7 @@ class Dashboard extends StatelessWidget {
                 dueDate.month,
                 dueDate.day,
               ).isBefore(todayStart);
-        })
-        .length;
+        }).length;
     final purchases = (data['purchases'] as List)
         .where((r) {
           if (r['legacyImported'] == true) return false;
@@ -133,10 +134,7 @@ class Dashboard extends StatelessWidget {
         if (invoice['legacyImported'] == true || invoice['isReturn'] == true) {
           continue;
         }
-        final open =
-            _number(invoice['amount']) -
-            _number(invoice['returnedAmount']) -
-            _number(invoice['paid']);
+        final open = baseInvoiceOutstanding(invoice);
         if (!open.isFinite || open <= 0) continue;
         final dueDate = DateTime.tryParse(
           '${invoice['dueDate'] ?? invoice['date'] ?? ''}',
@@ -148,9 +146,31 @@ class Dashboard extends StatelessWidget {
           ...Map<String, dynamic>.from(invoice),
           'kind': key == 'sales' ? 'Customer' : 'Supplier',
           'openAmount': open,
+          'openForeignAmount': foreignInvoiceOutstanding(
+            invoice: invoice,
+            baseCurrency:
+                '${(data['business'] as Map?)?['currency'] ?? 'INR'}',
+          ),
           'overdueDays': overdueDays > 0 ? overdueDays : 0,
         });
       }
+    }
+    for (final charge
+        in (data['interestCharges'] as List? ?? const []).whereType<Map>()) {
+      final open = _number(charge['amount']) - _number(charge['paid']);
+      if (open <= 0) continue;
+      final dueDate = DateTime.tryParse(
+        '${charge['dueDate'] ?? charge['date']}',
+      );
+      if (dueDate == null) continue;
+      final dueDay = DateTime(dueDate.year, dueDate.month, dueDate.day);
+      final overdueDays = todayStart.difference(dueDay).inDays;
+      outstandingDocuments.add({
+        ...Map<String, dynamic>.from(charge),
+        'kind': charge['contactType'],
+        'openAmount': open,
+        'overdueDays': overdueDays > 0 ? overdueDays : 0,
+      });
     }
     outstandingDocuments.sort((a, b) {
       final overdueOrder = _number(b['overdueDays'])
@@ -976,7 +996,9 @@ class _RecordsPageState extends State<RecordsPage> {
                                 '${e['number']}',
                                 '${e['contact']}',
                                 _date(e['date']),
-                                _money(_number(e['amount'])),
+                                e['currency'] == null
+                                    ? _money(_number(e['amount']))
+                                    : '${e['currency']} ${_number(e['foreignAmount']).toStringAsFixed(2)} · ${_money(_number(e['amount']))}',
                                 e['_historyEntryType'] == 'return'
                                     ? (widget.kind == 'sales'
                                           ? 'Credit note'
@@ -1201,11 +1223,15 @@ class PaymentsPage extends StatelessWidget {
     required this.onAdd,
     required this.onAllocate,
     required this.canAllocate,
+      required this.canPrintCheques,
+      required this.onPrintCheque,
   });
   final Map<String, dynamic> data;
   final VoidCallback onAdd;
   final ValueChanged<Map> onAllocate;
   final bool canAllocate;
+  final bool canPrintCheques;
+  final ValueChanged<Map> onPrintCheque;
   @override
   Widget build(BuildContext context) {
     final payments = data['payments'] as List;
@@ -1217,17 +1243,16 @@ class PaymentsPage extends StatelessWidget {
               _number(payment['unallocated']) > 0,
         )
         .toList();
+    final cheques = payments
+        .whereType<Map>()
+        .where((payment) => payment['paymentMode'] == 'Cheque')
+        .toList();
     final now = DateTime.now();
     final dues = <Map<String, dynamic>>[];
     for (final key in ['sales', 'purchases']) {
       for (final invoice in (data[key] as List)) {
         if (invoice['legacyImported'] == true) continue;
-        final outstanding =
-            (_number(invoice['amount']) -
-                    _number(invoice['returnedAmount']) -
-                    _number(invoice['paid']))
-                .clamp(0, double.infinity)
-                .toDouble();
+        final outstanding = baseInvoiceOutstanding(invoice);
         if (outstanding <= 0) continue;
         final dueDate = DateTime.tryParse(
           '${invoice['dueDate'] ?? invoice['date']}',
@@ -1237,11 +1262,38 @@ class PaymentsPage extends StatelessWidget {
           'number': invoice['number'],
           'direction': key == 'sales' ? 'Collect' : 'Pay',
           'due': outstanding,
+          if (invoice['foreignAmount'] != null) ...{
+            'currency': invoice['currency'],
+            'foreignDue': (_number(invoice['foreignAmount']) -
+                    _number(invoice['foreignReturnedAmount']) -
+                    _number(invoice['foreignPaid']))
+                .clamp(0, double.infinity)
+                .toDouble(),
+          },
           'daysLate': dueDate != null && dueDate.isBefore(now)
               ? now.difference(dueDate).inDays
               : 0,
         });
       }
+    }
+    for (final charge
+        in (data['interestCharges'] as List? ?? const []).whereType<Map>()) {
+      final outstanding = (_number(charge['amount']) - _number(charge['paid']))
+          .clamp(0, double.infinity)
+          .toDouble();
+      if (outstanding <= 0) continue;
+      final dueDate = DateTime.tryParse(
+        '${charge['dueDate'] ?? charge['date']}',
+      );
+      dues.add({
+        'contact': charge['contact'],
+        'number': charge['number'],
+        'direction': charge['contactType'] == 'Customer' ? 'Collect' : 'Pay',
+        'due': outstanding,
+        'daysLate': dueDate != null && dueDate.isBefore(now)
+            ? now.difference(dueDate).inDays
+            : 0,
+      });
     }
     dues.sort(
       (a, b) => _number(b['daysLate']).compareTo(_number(a['daysLate'])),
@@ -1283,7 +1335,9 @@ class PaymentsPage extends StatelessWidget {
                         spacing: 8,
                         children: [
                           Text(
-                            _money(_number(payment['unallocated'])),
+                            payment['currency'] == null
+                                ? _money(_number(payment['unallocated']))
+                                : '${payment['currency']} ${_number(payment['foreignUnallocated']).toStringAsFixed(2)} · ${_money(_number(payment['unallocated']))}',
                             style: const TextStyle(fontWeight: FontWeight.w600),
                           ),
                           if (canAllocate)
@@ -1318,7 +1372,9 @@ class PaymentsPage extends StatelessWidget {
                             '${d['contact']}',
                             '${d['number']}',
                             '${d['direction']}',
-                            _money(_number(d['due'])),
+                            d['currency'] == null
+                                ? _money(_number(d['due']))
+                                : '${d['currency']} ${_number(d['foreignDue']).toStringAsFixed(2)} · ${_money(_number(d['due']))}',
                             _number(d['daysLate']) == 0
                                 ? 'Not overdue'
                                 : '${d['daysLate']} days',
@@ -1328,6 +1384,59 @@ class PaymentsPage extends StatelessWidget {
                     alertRows: dues
                         .map((d) => _number(d['daysLate']) > 0)
                         .toList(),
+                  ),
+          ),
+          const SizedBox(height: 16),
+          _Panel(
+            title: 'Cheque register',
+            child: cheques.isEmpty
+                ? const _Empty(message: 'Supplier cheques will appear here.')
+                : Column(
+                    children: cheques.map((payment) {
+                      final chequeDate = DateTime.tryParse(
+                        '${payment['chequeDate'] ?? ''}',
+                      );
+                      final dateLabel = chequeDate == null
+                          ? 'Date unavailable'
+                          : '${chequeDate.day.toString().padLeft(2, '0')}/'
+                                '${chequeDate.month.toString().padLeft(2, '0')}/'
+                                '${chequeDate.year}';
+                      return Card(
+                        color: Colors.white,
+                        elevation: 0,
+                        margin: const EdgeInsets.only(bottom: 8),
+                        shape: RoundedRectangleBorder(
+                          side: const BorderSide(color: line),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: ListTile(
+                          title: Text(
+                            '${payment['chequePayee'] ?? payment['contact']} · Cheque ${payment['chequeNumber'] ?? '—'}',
+                          ),
+                          subtitle: Text(
+                            '$dateLabel · ${payment['contact']} · ${payment['note'] ?? 'Supplier payment'}',
+                          ),
+                          trailing: Wrap(
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 8,
+                            children: [
+                              Text(
+                                _money(_number(payment['amount'])),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              if (canPrintCheques)
+                                OutlinedButton.icon(
+                                  onPressed: () => onPrintCheque(payment),
+                                  icon: const Icon(Icons.print_outlined),
+                                  label: const Text('Print / reprint'),
+                                ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }).toList(),
                   ),
           ),
           const SizedBox(height: 16),
@@ -1349,7 +1458,7 @@ class PaymentsPage extends StatelessWidget {
                           .whereType<Map>()
                           .map(
                             (item) =>
-                                '${item['number'] ?? item['documentId']} (${_money(_number(item['amount']))})',
+                                    '${item['number'] ?? item['documentId']} (${item['currency'] == null ? '' : '${item['currency']} ${_number(item['foreignAmount']).toStringAsFixed(2)} · '}${_money(_number(item['amount']))})',
                           )
                           .toList();
                       final sourceAllocations =
@@ -1385,7 +1494,9 @@ class PaymentsPage extends StatelessWidget {
                         p['contact'],
                         p['type'],
                         _date(p['date']),
-                        _money(_number(p['amount'])),
+                        p['currency'] == null
+                            ? _money(_number(p['amount']))
+                            : '${p['currency']} ${_number(p['foreignAmount']).toStringAsFixed(2)} · ${_money(_number(p['amount']))}',
                         appliedTo,
                         p['note'].toString().isEmpty ? '—' : p['note'],
                       ];
@@ -1440,9 +1551,14 @@ class ReportsPage extends StatelessWidget {
     super.key,
     required this.data,
     required this.canPostJournal,
+    required this.canPostInterest,
+    required this.onAddLedgerInterestRule,
+    required this.onEditLedgerInterestRule,
+    required this.onPostLedgerInterest,
     required this.canExport,
     required this.canImport,
     required this.onAddJournal,
+    required this.onPostInterest,
     required this.onExport,
     required this.onImportGstr2b,
     required this.canManageEcoSupplies,
@@ -1452,10 +1568,14 @@ class ReportsPage extends StatelessWidget {
   });
   final Map<String, dynamic> data;
   final bool canPostJournal;
+  final bool canPostInterest;
+  final VoidCallback onAddLedgerInterestRule;
   final bool canExport;
   final bool canImport;
   final bool canManageEcoSupplies;
   final VoidCallback onAddJournal, onExport, onImportGstr2b;
+  final ValueChanged<Map> onPostInterest;
+  final ValueChanged<Map> onEditLedgerInterestRule, onPostLedgerInterest;
   final VoidCallback onAddEcoSupply;
   final ValueChanged<Map> onEditEcoSupply, onDeleteEcoSupply;
   @override
@@ -1623,6 +1743,13 @@ class ReportsPage extends StatelessWidget {
       ..sort((a, b) => a.key.compareTo(b.key));
     double account(String name) => accountBalances[name] ?? 0;
     final reportThrough = DateTime.now();
+    final interestRows = interestCalculationRows(data, asOf: reportThrough);
+    final ledgerInterest = ledgerInterestRows(data, asOf: reportThrough);
+    final ledgerInterestRules =
+        ((data['settings'] as Map?)?['interestLedgerRules'] as List? ??
+                const [])
+            .whereType<Map>()
+            .toList();
     final integrity = accountingIntegrityReport(data, through: reportThrough);
     final integrityWarnings = (integrity['warnings'] as List)
         .whereType<Map>()
@@ -1643,6 +1770,24 @@ class ReportsPage extends StatelessWidget {
       from: accountingYearFrom,
       through: reportThrough,
     );
+    final costCentreReport = costCenterProfitAndLoss(
+      data,
+      from: accountingYearFrom,
+      through: reportThrough,
+    );
+    final budgetReport = budgetVarianceReport(data, asOf: reportThrough);
+    final activeScenarios = (data['scenarios'] as List? ?? const [])
+        .whereType<Map>()
+        .where((scenario) => scenario['active'] != false)
+        .toList();
+    final scenarioReports = activeScenarios.map((scenario) {
+      return scenarioFinancialComparison(
+        data,
+        '${scenario['id']}',
+        from: accountingYearFrom,
+        through: reportThrough,
+      );
+    }).toList();
     final balance = balanceSheet(data, asOf: reportThrough);
     final cashReport = cashMovement(
       data,
@@ -1689,6 +1834,165 @@ class ReportsPage extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           summary,
+          Padding(
+            padding: const EdgeInsets.only(top: 16),
+            child: _Panel(
+              title:
+                  'Interest calculations · as of ${_date(reportThrough.toIso8601String())}',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      'Bill-wise simple-interest calculation for Aangan invoices. Set terms in People → edit a customer or supplier. Select a row with unposted interest to record a separate charge and balanced journal. Imported reference history and opening balances are excluded because they lack dated settlement detail.',
+                      style: TextStyle(color: muted, fontSize: 12),
+                    ),
+                  ),
+                  if (interestRows.isEmpty)
+                    const Text(
+                      'No overdue interest is configured. Add a rate to a customer or supplier to calculate it.',
+                    )
+                  else
+                    _TableCard(
+                      headers: const [
+                        'Contact',
+                        'Invoice',
+                        'Due date',
+                        'Open principal',
+                        'Rate',
+                        'Days',
+                        'History detail',
+                        'Accrued',
+                        'Charged',
+                        'Unposted',
+                      ],
+                      rows: interestRows
+                          .map<List<String>>(
+                            (row) => [
+                              '${row['contact']}',
+                              '${row['number']}',
+                              _date('${row['dueDate'] ?? ''}'),
+                              _money(_number(row['principal'])),
+                              '${_number(row['annualRate']).toStringAsFixed(2)}%',
+                              '${row['days']}',
+                              row['historyComplete'] == true
+                                  ? 'Dated events'
+                                  : 'Invoice-date fallback',
+                              _money(_number(row['interest'])),
+                              _money(_number(row['previouslyCharged'])),
+                              _money(_number(row['unpostedInterest'])),
+                            ],
+                          )
+                          .toList(),
+                      onTap: canPostInterest
+                          ? (index) {
+                              final row = interestRows[index];
+                              if (_number(row['unpostedInterest']) > 0) {
+                                onPostInterest(row);
+                              }
+                            }
+                          : null,
+                    ),
+                  if (canPostInterest &&
+                      interestRows.any(
+                        (row) => _number(row['unpostedInterest']) > 0,
+                      ))
+                    const Padding(
+                      padding: EdgeInsets.only(top: 8),
+                      child: Text(
+                        'Select an invoice row to record its unposted interest. Charges are posted without GST or TDS calculation; review the applicable tax treatment before recording.',
+                        style: TextStyle(color: muted, fontSize: 12),
+                      ),
+                    ),
+                  if (interestRows.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        'Calculated total: ${_money(totalCalculatedInterest(interestRows))}',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 16),
+            child: _Panel(
+              title:
+                  'Ledger-balance interest · as of ${_date(reportThrough.toIso8601String())}',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Calculate interest on dated debit, credit, or either balances for Asset and Liability ledgers. Imported journals can be included per rule. Avoid duplicating bill-wise interest on Accounts receivable or payable.',
+                          style: TextStyle(color: muted, fontSize: 12),
+                        ),
+                      ),
+                      if (canPostInterest)
+                        OutlinedButton.icon(
+                          onPressed: onAddLedgerInterestRule,
+                          icon: const Icon(Icons.add),
+                          label: const Text('Add account rule'),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  if (ledgerInterestRules.isEmpty)
+                    const Text(
+                      'No ledger-balance interest rules are configured.',
+                    )
+                  else
+                    for (final rule in ledgerInterestRules)
+                      for (final row in [
+                        ledgerInterest
+                            .where((item) => item['ruleId'] == rule['id'])
+                            .firstOrNull,
+                      ])
+                        Card(
+                          elevation: 0,
+                          margin: const EdgeInsets.only(bottom: 8),
+                          color: Colors.white,
+                          child: ListTile(
+                            title: Text('${rule['account']}'),
+                            subtitle: Text(
+                              row == null
+                                  ? 'Disabled'
+                                  : '${row['balanceType']} balance ${_money(_number(row['balance']))} · ${_number(row['annualRate']).toStringAsFixed(2)}% p.a. · ${row['days']} days · Interest ${_money(_number(row['interest']))} · ${row['historyComplete'] == true ? 'complete dated history' : 'imported history excluded'}',
+                            ),
+                            isThreeLine: true,
+                            trailing: Wrap(
+                              spacing: 4,
+                              children: [
+                                if (canPostInterest)
+                                  IconButton(
+                                    tooltip: 'Edit rule',
+                                    onPressed: () =>
+                                        onEditLedgerInterestRule(rule),
+                                    icon: const Icon(Icons.edit_outlined),
+                                  ),
+                                if (canPostInterest &&
+                                    row != null &&
+                                    _number(row['unpostedInterest']) > 0)
+                                  TextButton.icon(
+                                    onPressed: () => onPostLedgerInterest(row),
+                                    icon: const Icon(Icons.post_add_outlined),
+                                    label: Text(
+                                      'Post ${_money(_number(row['unpostedInterest']))}',
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                ],
+              ),
+            ),
+          ),
           Padding(
             padding: const EdgeInsets.only(top: 16),
             child: _Panel(
@@ -2048,6 +2352,138 @@ class ReportsPage extends StatelessWidget {
                 ),
               ),
             ),
+          if (costCentreReport.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 14),
+              child: _Panel(
+                title: 'Cost centre profit & loss · FY $accountingYear',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.only(bottom: 8),
+                      child: Text(
+                        'Only income and expense journal lines with saved cost-centre allocations are included. Unallocated entries are excluded.',
+                        style: TextStyle(color: muted, fontSize: 12),
+                      ),
+                    ),
+                    _TableCard(
+                      headers: const [
+                        'Category',
+                        'Cost centre',
+                        'Income',
+                        'Expenses',
+                        'Net profit',
+                      ],
+                      rows: costCentreReport
+                          .map<List<String>>(
+                            (row) => [
+                              '${row['category']}',
+                              '${row['center']}',
+                              _money(_number(row['income'])),
+                              _money(_number(row['expenses'])),
+                              _money(_number(row['netProfit'])),
+                            ],
+                          )
+                          .toList(),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          if (budgetReport.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 14),
+              child: _Panel(
+                title:
+                    'Budget variance · as of ${_date(reportThrough.toIso8601String())}',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.only(bottom: 8),
+                      child: Text(
+                        'Active-period plans are phased evenly by calendar day. Actuals use posted journals; a centre-specific budget includes only explicitly allocated entries.',
+                        style: TextStyle(color: muted, fontSize: 12),
+                      ),
+                    ),
+                    _TableCard(
+                      headers: const [
+                        'Budget',
+                        'Account · centre',
+                        'Plan to date',
+                        'Actual',
+                        'Remaining',
+                        'Variance',
+                        'Status',
+                      ],
+                      rows: budgetReport
+                          .map<List<String>>(
+                            (row) => [
+                              '${row['name']}',
+                              '${row['account']} · ${row['costCenter']}',
+                              _money(_number(row['plannedToDate'])),
+                              _money(_number(row['actualToDate'])),
+                              _money(_number(row['remainingForPeriod'])),
+                              _money(_number(row['favorableVariance'])),
+                              '${row['status']}',
+                            ],
+                          )
+                          .toList(),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          if (scenarioReports.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 14),
+              child: _Panel(
+                title: 'Scenario comparison · FY $accountingYear',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.only(bottom: 8),
+                      child: Text(
+                        'Optional, memorandum, and reversing entries stay outside the actual books. Scenarios include only their selected voucher types and can include or omit actuals.',
+                        style: TextStyle(color: muted, fontSize: 12),
+                      ),
+                    ),
+                    _TableCard(
+                      headers: const [
+                        'Scenario',
+                        'Actual profit',
+                        'Projected profit',
+                        'Profit variance',
+                        'Cash variance',
+                        'Asset variance',
+                        'Receivable variance',
+                        'Payable variance',
+                        'Inventory variance',
+                      ],
+                      rows: scenarioReports.map<List<String>>((report) {
+                        final scenario = report['scenario'] as Map;
+                        final actual = report['actual'] as Map;
+                        final projected = report['projected'] as Map;
+                        final variance = report['variance'] as Map;
+                        return [
+                          '${scenario['name']}',
+                          _money(_number(actual['netProfit'])),
+                          _money(_number(projected['netProfit'])),
+                          _money(_number(variance['netProfit'])),
+                          _money(_number(variance['closingCashAndBank'])),
+                          _money(_number(variance['assets'])),
+                          _money(_number(variance['receivables'])),
+                          _money(_number(variance['payables'])),
+                          _money(_number(variance['inventoryValue'])),
+                        ];
+                      }).toList(),
+                    ),
+                  ],
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -2171,7 +2607,10 @@ class SettingsPage extends StatelessWidget {
     required this.syncSharingActive,
     required this.automaticBackupError,
     required this.onEditBusiness,
+    required this.onExchangeRates,
+    required this.onRevalueForeignBalances,
     required this.onPrinterSetup,
+    required this.onChequeLayout,
     required this.onWhatsApp,
     required this.onMessages,
     required this.onLocalAiInfo,
@@ -2192,8 +2631,12 @@ class SettingsPage extends StatelessWidget {
     required this.onRolePermissions,
     required this.canManageUsers,
     required this.onChartOfAccounts,
+    required this.onCostCentres,
+    required this.onBudgets,
+    required this.onScenarios,
     required this.onBankReconciliation,
     required this.canManageAccounts,
+    required this.canManageExchangeRates,
     required this.onGstRegistrations,
     required this.canManageGstRegistrations,
     required this.onLocalSync,
@@ -2206,7 +2649,10 @@ class SettingsPage extends StatelessWidget {
   final bool syncSharingActive;
   final String? automaticBackupError;
   final VoidCallback onEditBusiness,
+      onExchangeRates,
+      onRevalueForeignBalances,
       onPrinterSetup,
+      onChequeLayout,
       onWhatsApp,
       onMessages,
       onLocalAiInfo;
@@ -2225,12 +2671,16 @@ class SettingsPage extends StatelessWidget {
   final VoidCallback onUsers;
   final VoidCallback onRolePermissions;
   final VoidCallback onChartOfAccounts;
+  final VoidCallback onCostCentres;
+  final VoidCallback onBudgets;
+  final VoidCallback onScenarios;
   final VoidCallback onBankReconciliation;
   final VoidCallback onGstRegistrations;
   final VoidCallback onLocalSync;
   final VoidCallback onSyncConflicts;
   final bool canManageUsers;
   final bool canManageAccounts;
+  final bool canManageExchangeRates;
   final bool canManageGstRegistrations;
   final bool canManageSync;
   final bool canReplayTallyHistory;
@@ -2345,12 +2795,36 @@ class SettingsPage extends StatelessWidget {
           subtitle: 'Update business name, address, GSTIN, and financial year.',
           onTap: onEditBusiness,
         ),
+        if (canManageExchangeRates)
+          _SettingAction(
+            icon: Icons.currency_exchange_outlined,
+            title: 'Foreign exchange rates',
+            subtitle:
+                '${((data['settings'] as Map?)?['exchangeRates'] as List? ?? const []).length} effective-dated rates · vouchers keep their saved rate',
+            onTap: onExchangeRates,
+          ),
+        if (canManageExchangeRates)
+          _SettingAction(
+            icon: Icons.currency_exchange,
+            title: 'Revalue open foreign balances',
+            subtitle:
+                'Post period-end unrealized FX gain/loss using saved effective-date rates.',
+            onTap: onRevalueForeignBalances,
+          ),
         _SettingAction(
           icon: Icons.print_outlined,
           title: 'Invoice printer',
           subtitle: _printerPreferenceLabel(data),
           onTap: onPrinterSetup,
         ),
+        if (canManageAccounts)
+          _SettingAction(
+            icon: Icons.receipt_long_outlined,
+            title: 'Cheque print alignment',
+            subtitle:
+                'Paper size and field positions for pre-printed cheques.',
+            onTap: onChequeLayout,
+          ),
         _SettingAction(
           icon: Icons.save_alt_outlined,
           title: 'Make encrypted backup',
@@ -2475,6 +2949,30 @@ class SettingsPage extends StatelessWidget {
             subtitle:
                 '${chartOfAccounts(data).length} accounts · add classified ledger accounts.',
             onTap: onChartOfAccounts,
+          ),
+        if (canManageAccounts)
+          _SettingAction(
+            icon: Icons.pie_chart_outline,
+            title: 'Cost centres and categories',
+            subtitle:
+                '${(data['costCategories'] as List? ?? const []).length} categories · ${(data['costCenters'] as List? ?? const []).length} centres',
+            onTap: onCostCentres,
+          ),
+        if (canManageAccounts)
+          _SettingAction(
+            icon: Icons.track_changes_outlined,
+            title: 'Budgets',
+            subtitle:
+                '${(data['budgets'] as List? ?? const []).where((budget) => budget is Map && budget['active'] != false).length} active · set account and cost-centre targets',
+            onTap: onBudgets,
+          ),
+        if (canManageAccounts)
+          _SettingAction(
+            icon: Icons.science_outlined,
+            title: 'Scenario planning',
+            subtitle:
+                '${(data['scenarios'] as List? ?? const []).where((scenario) => scenario is Map && scenario['active'] != false).length} active · compare optional and reversing entries with actuals',
+            onTap: onScenarios,
           ),
         if (canManageAccounts)
           _SettingAction(

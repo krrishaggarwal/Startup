@@ -37,6 +37,9 @@ class InvoicePdf {
     final items = (document['items'] as List? ?? const [])
         .whereType<Map>()
         .toList();
+    final documentCurrency =
+        '${document['currency'] ?? currency}'.trim().toUpperCase();
+    final isForeignCurrency = documentCurrency != currency.toUpperCase();
     final issuerGstin =
         '${document['businessGstin'] ?? business['gstin'] ?? ''}'.trim();
     final issuerAddress =
@@ -47,21 +50,30 @@ class InvoicePdf {
     final irnResponse = document['irnResponse'] as Map?;
     final signedQrCode = '${irnResponse?['signedQrCode'] ?? ''}'.trim();
     final ewayBill = document['ewayBillDetails'] as Map?;
+    double value(Map row, String baseKey, String foreignKey) => _n(
+      isForeignCurrency ? (row[foreignKey] ?? row[baseKey]) : row[baseKey],
+    );
     final taxableSubtotal = isReturnNote
         ? items.fold<double>(
             0,
             (sum, line) =>
                 sum +
-                _n(line['taxable'] ?? (_n(line['amount']) - _n(line['tax']))),
+                value(
+                  line,
+                  'taxable',
+                  'foreignTaxable',
+                ),
           )
-        : _n(document['subtotal']);
+        : value(document, 'subtotal', 'foreignSubtotal');
     final pageFormat = thermal
         ? thermalInvoicePageFormat(
             widthMm: thermalWidthMm,
             marginMm: thermalMarginMm,
           )
         : PdfPageFormat.a4;
-    String money(dynamic value) => '$currency ${_amount(value)}';
+    String money(dynamic value) => '$documentCurrency ${_amount(value)}';
+    String lineMoney(Map line, String baseKey, String foreignKey) =>
+        money(value(line, baseKey, foreignKey));
     pdf.addPage(
       pw.MultiPage(
         pageFormat: pageFormat,
@@ -117,6 +129,12 @@ class InvoicePdf {
               'Tally source: ${document['sourceVoucherType'] ?? 'Voucher'} ${document['sourceVoucherNumber']}',
             ),
           pw.Text('Date: ${_date(document['date'])}'),
+          if (isForeignCurrency)
+            pw.Text(
+              'Accounting base: $currency ${_amount(document['amount'])} · '
+              'Rate: 1 $documentCurrency = ${_amount(document['exchangeRate'])} $currency',
+              style: const pw.TextStyle(fontSize: 8),
+            ),
           pw.SizedBox(height: 8),
           pw.Text(
             documentKind == 'Sale' || isCreditNote
@@ -150,10 +168,10 @@ class InvoicePdf {
                       style: pw.TextStyle(font: bold),
                     ),
                     pw.Text(
-                      'HSN ${line['hsn'] ?? '—'} · Qty ${line['quantity'] ?? 0} × ${money(line['unitPrice'])}',
+                      'HSN ${line['hsn'] ?? '—'} · Qty ${line['quantity'] ?? 0} × ${lineMoney(line, 'unitPrice', 'foreignUnitPrice')}',
                     ),
                     pw.Text(
-                      '${line['gstTreatment'] ?? (_n(line['taxRate']) == 0 ? 'Nil-rated' : 'Taxable')} · ${line['taxType'] ?? 'Unclassified'} ${money(line['tax'])} · Total ${money(line['amount'])}',
+                      '${line['gstTreatment'] ?? (_n(line['taxRate']) == 0 ? 'Nil-rated' : 'Taxable')} · ${line['taxType'] ?? 'Unclassified'} ${lineMoney(line, 'tax', 'foreignTax')} · Total ${lineMoney(line, 'amount', 'foreignAmount')}',
                     ),
                   ],
                 ),
@@ -179,12 +197,12 @@ class InvoicePdf {
                       '${line['hsn'] ?? '—'}',
                       '${line['product'] ?? 'Item'}',
                       '${line['quantity'] ?? 0} ${line['unit'] ?? ''}',
-                      money(line['unitPrice']),
-                      money(line['discount']),
+                      lineMoney(line, 'unitPrice', 'foreignUnitPrice'),
+                      lineMoney(line, 'discount', 'foreignDiscount'),
                       '${_amount(line['taxRate'])}%',
                       '${line['gstTreatment'] ?? (_n(line['taxRate']) == 0 ? 'Nil-rated' : 'Taxable')} · ${line['taxType'] ?? 'Unclassified'}',
-                      money(line['tax']),
-                      money(line['amount']),
+                      lineMoney(line, 'tax', 'foreignTax'),
+                      lineMoney(line, 'amount', 'foreignAmount'),
                     ],
                   )
                   .toList(),
@@ -202,17 +220,17 @@ class InvoicePdf {
           else ...[
             _totalRow(
               'Gross value',
-              money(taxableSubtotal + _n(document['discount'])),
+              money(taxableSubtotal + value(document, 'discount', 'foreignDiscount')),
               font,
             ),
-            if (_n(document['discount']) > 0)
-              _totalRow('Discount', money(document['discount']), font),
+            if (value(document, 'discount', 'foreignDiscount') > 0)
+              _totalRow('Discount', money(value(document, 'discount', 'foreignDiscount')), font),
             _totalRow('Taxable value', money(taxableSubtotal), bold),
           ],
-          _totalRow('CGST', money(document['cgst']), font),
-          _totalRow('SGST', money(document['sgst']), font),
-          _totalRow('IGST', money(document['igst']), font),
-          _totalRow('Total tax', money(document['tax']), font),
+          _totalRow('CGST', money(value(document, 'cgst', 'foreignCgst')), font),
+          _totalRow('SGST', money(value(document, 'sgst', 'foreignSgst')), font),
+          _totalRow('IGST', money(value(document, 'igst', 'foreignIgst')), font),
+          _totalRow('Total tax', money(value(document, 'tax', 'foreignTax')), font),
           if (_n(document['otherCharges']) != 0)
             _totalRow(
               _n(document['otherCharges']) > 0
@@ -224,7 +242,7 @@ class InvoicePdf {
           pw.Divider(),
           _totalRow(
             'Grand total',
-            money(document['amount']),
+            money(value(document, 'amount', 'foreignAmount')),
             bold,
             large: true,
           ),
@@ -235,15 +253,20 @@ class InvoicePdf {
                   : 'Paid',
               document['legacyImported'] == true
                   ? 'Not migrated'
-                  : money(document['paid']),
+                  : money(value(document, 'paid', 'foreignPaid')),
               font,
             ),
             _totalRow(
               'Balance due',
               document['legacyImported'] == true
                   ? 'Not migrated'
-                  : money(
-                      (_n(document['amount']) -
+                  : money(isForeignCurrency
+                      ? (_n(document['foreignAmount']) -
+                              _n(document['foreignReturnedAmount']) -
+                              _n(document['foreignPaid']))
+                          .clamp(0, double.infinity)
+                          .toDouble()
+                      : (_n(document['amount']) -
                               _n(document['returnedAmount']) -
                               _n(document['paid']))
                           .clamp(0, double.infinity)

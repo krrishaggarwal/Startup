@@ -1,3 +1,5 @@
+import 'foreign_exchange.dart';
+
 /// Produces a cash forecast from the last three closed months and open invoice
 /// balances assigned by their recorded due dates. Due-date estimates are not
 /// guarantees that a customer will pay or a supplier will be paid on time.
@@ -66,11 +68,7 @@ Map<String, dynamic> cashFlowForecast(
       if (document['legacyImported'] == true || document['isReturn'] == true) {
         continue;
       }
-      final amount = _money(
-        _number(document['amount']) -
-            _number(document['returnedAmount']) -
-            _number(document['paid']),
-      );
+      final amount = baseInvoiceOutstanding(document);
       if (amount <= 0) continue;
       final dueDate = DateTime.tryParse('${document['dueDate'] ?? ''}');
       if (dueDate == null) continue;
@@ -146,8 +144,6 @@ Map<String, dynamic> cashFlowForecast(
     'forecast': forecast,
   };
 }
-
-double _money(double amount) => (amount * 100).roundToDouble() / 100;
 
 double _number(dynamic value) => value is num
     ? value.toDouble()

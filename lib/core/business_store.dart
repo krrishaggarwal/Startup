@@ -39,6 +39,8 @@ class BusinessStore {
     'purchases',
     'orders',
     'payments',
+    'interestCharges',
+    'interestLedgerCharges',
     'expenses',
     'returns',
     'stockMovements',
@@ -51,6 +53,7 @@ class BusinessStore {
     'ewayBills',
     'irnResponses',
     'ecommerceOperatorSupplies',
+    'scenarioVouchers',
   ];
 
   enc.Encrypter get _gcm =>
