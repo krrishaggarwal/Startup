@@ -31,7 +31,7 @@ Every merged task passed local Flutter analysis, its full automated suite, and W
 | 1.8 Forms | [10](https://github.com/krrishaggarwal/Startup/pull/10) | 121 | [53029431785](https://github.com/krrishaggarwal/Startup/actions/runs/53029431785) |
 | 1.9 Search/keyboard | [11](https://github.com/krrishaggarwal/Startup/pull/11) | 124 | [53030981247](https://github.com/krrishaggarwal/Startup/actions/runs/53030981247) |
 
-Task 1.10 adds combined transaction/recovery and automatic-backup regressions. Final local Flutter analysis is clean and all 126 tests passed. Accounting-year, login-limiter, Portable-path and Portable KDF compatibility verifiers passed. The final task PR carries its Windows CI evidence.
+Task 1.10 adds combined transaction/recovery and automatic-backup regressions. Final local Flutter analysis is clean and all 126 tests passed. Accounting-year, login-limiter, Portable-path and Portable KDF compatibility verifiers passed. The [final verification PR #12](https://github.com/krrishaggarwal/Startup/pull/12) carries its [current Windows CI evidence](https://github.com/krrishaggarwal/Startup/pull/12/checks).
 
 An earlier Phase 1.9 Windows test run failed. Both log-download routes were denied by the Cloud network. Its initial annotation reported only exit code 1. The diagnostic run passed. The first Windows failure remains unconfirmed. A later local run reproduced a flaky backup assertion that searched encoded ciphertext for the short substring Tea. That assertion now checks the serialized plaintext field instead. Future failures expose captured output through check annotations.
 

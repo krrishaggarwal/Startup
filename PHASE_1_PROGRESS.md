@@ -72,3 +72,6 @@ The first Phase 1.10 full run failed on the backup test's assertion that the enc
 
 ## Final local verification and exact resume point
 Analysis clean and all 126 automated tests passed after correcting the flaky assertion. Accounting-year, login-limiter, Portable-path and Portable KDF compatibility verifiers passed. Create the Phase 1.10 PR, verify Windows analysis/tests, explicit Portable volume verifier, release build and artifact upload, review and merge only when all gates pass. Fetch and confirm the task commit is in codex/aangan-cloud. Once that merge is verified, use PHASE_1_REPORT.md for the remaining Windows/manual/device acceptance and workflow gaps. Keep Phase 1 Partial. Continue within Phase 1 only.
+
+## Final pull request
+Phase 1.10 is PR #12, https://github.com/krrishaggarwal/Startup/pull/12, with implementation verification checkpoint 5a5fa08. The PR's current checks and merge state are authoritative. A documentation follow-up records this link before the final CI gate. After all checks pass, merge the exact checked head into codex/aangan-cloud, fetch and verify ancestry and a clean working tree. The remaining acceptance checklist is in PHASE_1_REPORT.md.
