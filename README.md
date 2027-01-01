@@ -65,6 +65,8 @@ Conflicting sync packages involving return credits require review before merging
 
 `test/expense_reliability_test.dart` posts ₹100 each by Cash, Bank and UPI. It verifies ₹300 expense and loss, ₹100 cash reduction, ₹200 bank reduction, and cost-centre expenses of ₹180 North and ₹120 South after encrypted reopening. A blocked manifest staging write must preserve the previously saved books and permit retry. Categories and invalid amounts/modes also have coverage.
 
+Authentication screens permit one pending keyboard submission and safely handle a failed request after navigating away. Synthetic widget tests cover login, owner setup, portable unlock and missing-key recovery controls.
+
 ## Persistence regression
 
 `test/workspace_snapshot_reliability_test.dart` verifies that save captures nested records before yielding, recovers an authenticated backup after a damaged manifest, rejects a wrong key and reopens the recovered fixture in a separate Dart process. Full Windows app restart and installed/portable device continuity remain acceptance checks.

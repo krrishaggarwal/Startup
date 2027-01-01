@@ -93,3 +93,13 @@ The integrity report previously assumed a purchase return credited Inventory at 
 ## Return-credit form follow-up
 
 Cross-field validation now keeps the return-credit dialog open with entered amounts and invoice selections preserved. A pure domain draft validates amount limits, invoice selection and saved-rate availability before closing. Saving rechecks the current books. Invoice labels identify their currency.
+
+## Resumed integration evidence
+
+| Follow-up | PR | Local tests | Passing Windows run |
+| --- | --- | --- | --- |
+| Foreign return-credit settlement and dated history | [13](https://github.com/krrishaggarwal/Startup/pull/13) | 132 | [53102814404](https://github.com/krrishaggarwal/Startup/actions/runs/53102814404) |
+| Purchase-return variance reconciliation | [14](https://github.com/krrishaggarwal/Startup/pull/14) | 135 | [53103712572](https://github.com/krrishaggarwal/Startup/actions/runs/53103712572) |
+| Retained return-credit form input | [15](https://github.com/krrishaggarwal/Startup/pull/15) | 136 | [53104787580](https://github.com/krrishaggarwal/Startup/actions/runs/53104787580) |
+
+Authentication UI regressions now cover duplicate pending submissions, failed input retention, late failures after navigation and missing-key recovery controls. Full Windows application restart and physical installed/portable continuity remain acceptance requirements.

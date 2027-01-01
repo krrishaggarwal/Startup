@@ -52,6 +52,7 @@ class _FirstUserPageState extends State<FirstUserPage> {
   );
 
   Future<void> submit() async {
+    if (busy) return;
     if (username.text.trim().isEmpty || password.text.length < 8) {
       setState(
         () => error =
@@ -66,6 +67,7 @@ class _FirstUserPageState extends State<FirstUserPage> {
     try {
       await widget.onCreate(username.text.trim(), password.text);
     } catch (e) {
+      if (!mounted) return;
       setState(() => error = 'Could not save the account: $e');
     } finally {
       if (mounted) setState(() => busy = false);
@@ -167,6 +169,7 @@ class _LoginPageState extends State<LoginPage> {
   );
 
   Future<void> submit() async {
+    if (busy) return;
     setState(() {
       busy = true;
       error = '';
@@ -174,6 +177,7 @@ class _LoginPageState extends State<LoginPage> {
     try {
       await widget.onLogin(username.text, password.text);
     } catch (_) {
+      if (!mounted) return;
       setState(() => error = 'Login name or password is incorrect.');
     } finally {
       if (mounted) setState(() => busy = false);
@@ -327,6 +331,7 @@ class _UnlockPageState extends State<UnlockPage> {
     ),
   );
   Future<void> _submit() async {
+    if (busy) return;
     setState(() {
       busy = true;
       error = '';
@@ -334,6 +339,7 @@ class _UnlockPageState extends State<UnlockPage> {
     try {
       await widget.onUnlock(password.text);
     } catch (_) {
+      if (!mounted) return;
       setState(
         () => error =
             'Could not unlock. Check the drive and password, then try again.',

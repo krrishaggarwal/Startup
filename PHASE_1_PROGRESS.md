@@ -1,6 +1,6 @@
 # Phase 1 progress
 
-Current task is the Phase 1.8 return-credit form follow-up on codex/phase-1-return-form-validation. PRs #12–#14 are merged. Resume from the latest entry below.
+Current task is the Phase 1.5 authentication UI follow-up on codex/phase-1-auth-acceptance. PRs #12–#15 are merged. Resume from the latest entry below.
 
 ## Completed
 - Phase 1.1 merged through PR #3 at 16dd54f. Analysis clean, 106 tests passed, Windows release CI 52998270202 passed.
@@ -99,3 +99,10 @@ PR #14 merged at 8d91eac after Windows run 53103712572 passed analysis, all 135 
 Shared fields dialogs now accept cross-field validation. The return-credit form validates a discarded domain draft before closing, retaining entered values on invalid amount, invoice choice or missing-rate errors. The actual save rechecks current books. Invoice labels include currency. The widget test verifies retained amount and invoice selection, inline errors and successful correction. Focused form tests passed. Run full analysis/tests and Windows CI before integrating.
 
 Return-credit form follow-up analysis is clean and all 136 tests passed. Create the focused PR and verify Windows CI before merging. The next acceptance inspection is pending login/unlock submissions and recovery controls using synthetic widget callbacks, preserving existing authentication behavior.
+
+## Authentication UI follow-up
+PR #15 merged at 19cfe18 after Windows run 53104787580 passed analysis, all 136 tests, Portable checks, release build and artifact upload. Fetched the development tip and verified ancestry.
+
+Widget regressions reproduced duplicate keyboard submissions and setState-after-dispose failures on login, owner setup and Portable unlock. Each UI now permits one pending submission and checks mounted before rendering a late failure. Seven widget cases cover pending submissions, retained failed input, late failures after navigation and missing-key portable recovery without deletion controls. Focused cases passed. Run the full suite and actual Windows CI before integrating.
+
+Authentication UI follow-up analysis is clean and all 143 tests passed. Create the focused PR and verify Windows CI before integration. The next acceptance task is investigating whether the existing Windows runner can exercise compiled-app startup, lock/login and restart using built-in Windows UI Automation. This may reduce the remaining full-application evidence gap while keeping physical-drive and human-review checks explicit.
