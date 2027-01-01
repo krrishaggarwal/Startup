@@ -827,6 +827,17 @@ class OrdersPage extends StatefulWidget {
 class _OrdersPageState extends State<OrdersPage> {
   String query = '';
 
+  String get _emptyOrdersMessage =>
+      switch ((widget.canCreateSale, widget.canCreatePurchase)) {
+        (true, true) =>
+          'No orders yet. Create a sales or purchase order to track pending quantities.',
+        (true, false) =>
+          'No orders yet. Create a sales order to track pending quantities.',
+        (false, true) =>
+          'No orders yet. Create a purchase order to track pending quantities.',
+        (false, false) => 'No orders yet.',
+      };
+
   @override
   Widget build(BuildContext context) {
     final orders = widget.orders.where((order) {
@@ -874,7 +885,7 @@ class _OrdersPageState extends State<OrdersPage> {
           if (orders.isEmpty)
             _Empty(
               message: widget.orders.isEmpty
-                  ? 'No orders yet. Create a sales or purchase order to track pending quantities.'
+                  ? _emptyOrdersMessage
                   : 'No orders match that search.',
             )
           else
