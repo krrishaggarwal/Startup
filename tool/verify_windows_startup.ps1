@@ -6,6 +6,7 @@ $ErrorActionPreference = 'Stop'
 $appProcess = $null
 $stderrPath = $null
 $screenReaderBefore = $null
+$listenerStarted = $false
 
 function Write-AanganAnnotation([string]$Level, [string]$Title, [string]$Message) {
   $escaped = $Message.Replace('%', '%25').Replace([string][char]13, '%0D').Replace([string][char]10, '%0A')
@@ -15,10 +16,28 @@ function Write-AanganAnnotation([string]$Level, [string]$Title, [string]$Message
 try {
   Add-Type -AssemblyName UIAutomationClient
   Add-Type -AssemblyName UIAutomationTypes
-  Add-Type -TypeDefinition @'
+  Add-Type -AssemblyName WindowsBase
+  Add-Type -ReferencedAssemblies @(
+    'System.dll',
+    [System.Windows.Automation.AutomationElement].Assembly.Location,
+    [System.Windows.Automation.ControlType].Assembly.Location,
+    [System.Windows.Rect].Assembly.Location
+  ) -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 public static class AanganAccessibilityClient {
+  private static readonly System.Windows.Automation.AutomationFocusChangedEventHandler FocusListener =
+    delegate(object sender, System.Windows.Automation.AutomationFocusChangedEventArgs args) {};
+  public static void StartListening() {
+    System.Windows.Automation.Automation.AddAutomationFocusChangedEventHandler(FocusListener);
+  }
+  public static void StopListening() {
+    System.Windows.Automation.Automation.RemoveAutomationFocusChangedEventHandler(FocusListener);
+  }
+  [DllImport("UIAutomationCore.dll")]
+  public static extern bool UiaClientsAreListening();
+  [DllImport("user32.dll")]
+  public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
   private static extern bool GetParameters(uint action, uint parameter, ref bool value, uint flags);
   [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
@@ -50,6 +69,10 @@ public static class AanganAccessibilityClient {
   }
 }
 '@
+  [AanganAccessibilityClient]::SetProcessDPIAware() | Out-Null
+  [AanganAccessibilityClient]::StartListening()
+  $listenerStarted = $true
+  Write-AanganAnnotation 'notice' 'Aangan accessibility listener' ([AanganAccessibilityClient]::UiaClientsAreListening().ToString())
   $screenReaderBefore = [AanganAccessibilityClient]::ReadScreenReader()
   [AanganAccessibilityClient]::WriteScreenReader($true)
   $applicationPath = (Resolve-Path -LiteralPath $Executable).Path
@@ -139,6 +162,7 @@ public static class AanganAccessibilityClient {
   Write-AanganAnnotation 'error' 'Aangan compiled startup failed' $failureMessage
   exit 1
 } finally {
+  if ($listenerStarted) { [AanganAccessibilityClient]::StopListening() }
   if ($null -ne $screenReaderBefore) {
     [AanganAccessibilityClient]::WriteScreenReader($screenReaderBefore)
     if ([AanganAccessibilityClient]::ReadScreenReader() -ne $screenReaderBefore) {

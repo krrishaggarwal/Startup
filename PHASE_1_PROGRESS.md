@@ -122,3 +122,6 @@ The e6daf91 run failed because Windows PowerShell does not provide the managed L
 
 ## Native accessibility result and next probe
 The bf3f765 run 53108093579 passed, including native accessibility requests and compiled startup. UI Automation still reported one FLUTTERVIEW pane. The next probe temporarily enables the hosted user's screen-reader flag, restores it afterward with verification, reports native child counts and captures the application window for diagnosis. It operates only in the ephemeral Windows CI host. This establishes whether controls are unavailable or the client interface needs another route. Full workflow acceptance remains open.
+
+## Rendered startup and active-client probe
+Run 53108972146 passed startup and restored the hosted screen-reader flag. A captured window image confirmed rendered app content, while UI Automation still exposed only FLUTTERVIEW and native clients each reported one child. The next safe alternative registers an active UI Automation focus listener, as assistive clients do, and makes the screenshot client DPI-aware. Native client, listener and screen-reader state are cleaned up after the owned test process. Full workflow acceptance remains open.
