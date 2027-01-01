@@ -93,7 +93,7 @@ Use the header search button or Ctrl+K to find products by name/SKU/barcode, peo
 
 ## Phase 1 verification report
 
-[PHASE_1_REPORT.md](PHASE_1_REPORT.md) consolidates task PRs, Windows builds, combined accounting figures and the original requirement cross-check. [PHASE_1_PROGRESS.md](PHASE_1_PROGRESS.md) records decisions and resumption details. Phase 1 remains Partial pending Windows/manual/device acceptance and the workflow gaps in the report.
+[PHASE_1_REPORT.md](PHASE_1_REPORT.md) consolidates task PRs, Windows builds, combined accounting figures, the original requirement cross-check and remaining acceptance gates. [PHASE_1_PROGRESS.md](PHASE_1_PROGRESS.md) records decisions and resumption details. Phase 1 remains Partial pending an interactive Windows walkthrough, physical-drive checks, newcomer review and a closed-period policy decision.
 
 ## Current workflows
 

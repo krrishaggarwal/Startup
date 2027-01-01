@@ -1,6 +1,6 @@
 # Phase 1 progress
 
-Current task is compiled Windows application acceptance on codex/phase-1-windows-app-acceptance. PRs #12–#16 are merged. Resume from the latest entry below.
+Current task is the Phase 1 acceptance handoff on codex/phase-1-acceptance-handoff. PRs #3–#18 are merged. Resume from the latest entry below.
 
 ## Completed
 - Phase 1.1 merged through PR #3 at 16dd54f. Analysis clean, 106 tests passed, Windows release CI 52998270202 passed.
@@ -133,3 +133,10 @@ Run 53109775591 passed analysis, 143 tests, Portable volume checks, release buil
 PR #17 merged at beb8e09 after Windows run 53157379335 passed analysis, all 143 tests, Portable volume checks, release build, startup window assertion and artifact upload. The fetched development branch contains the checked commit. The next automatable Phase 1.8 gap is role-appropriate Orders empty guidance. A widget regression first failed because a user with no order creation action was told to create an order. The page now derives its message from the two existing creation permissions and keeps search misses separate. Two focused widget tests pass. Next run full analysis/tests, review and Windows CI on a focused PR before merging. Full Windows setup/lock/login/restart, physical drive recovery and beginner walkthrough remain open.
 
 Orders guidance follow-up local analysis is clean and all 145 tests pass. Diff review found only display text, widget tests and documentation; no posting, permissions, data storage, encryption or dependency changes. Create the focused PR and verify Windows CI before merging.
+
+## Orders integration and remaining acceptance
+PR #18 merged at bcef23f after Windows run 53158809718 passed analysis, all 145 tests, Portable volume checks, release build, compiled startup and artifact upload. The fetched development branch contains the checked commit and has no unfinished changes. All ten original Phase 1 task areas have automated coverage; Phase 1 stays Partial.
+
+The first unfinished task is full application acceptance on interactive Windows, starting with synthetic setup, lock, login and process restart, then transaction forms and expected accounting figures. A compiled release window starts on hosted CI, but its accessibility tree exposes only FLUTTERVIEW, so that runner cannot verify the form workflow. Portable unplug/replug and cross-PC restore require removable media and a second Windows PC; a newcomer walkthrough requires a reviewer. Closed-period behavior and broader posted-voucher corrections need an approved accounting policy before implementation. See PHASE_1_REPORT.md for the exact remaining gates. Next run local analysis/tests and Windows CI on this documentation PR, review and merge only if all pass. Stop at the access/policy blocker without marking Phase 1 complete or beginning Phase 2.
+
+Acceptance handoff local Flutter analysis is clean and all 145 tests pass. The documentation diff has no code, dependency, schema, encryption or posting changes. Windows CI and PR review remain the merge gates.
