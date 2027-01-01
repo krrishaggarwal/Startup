@@ -3736,10 +3736,11 @@ class _AppHomeState extends ConsumerState<AppHome> {
           ...data['sales'],
           ...data['purchases'],
           ...(data['orders'] as List? ?? const []),
+          ...(data['quotations'] as List? ?? const []),
         ].any((record) => record['businessGstin'] == registration['gstin']);
         if (used) {
           _notice(
-            'This GSTIN is used by saved invoices, so it cannot be removed.',
+            'This GSTIN is used by saved documents, so it cannot be removed.',
           );
           continue;
         }
@@ -5311,6 +5312,7 @@ class _AppHomeState extends ConsumerState<AppHome> {
       7,
       8,
       9,
+      10,
     ].where((i) => _can(_pagePermission(i))).toList();
     if (extra.isEmpty) {
       _notice('No other pages are assigned to this role.');
@@ -5683,6 +5685,7 @@ class _AppHomeState extends ConsumerState<AppHome> {
 
   Future<void> _quickAdd(String type) async {
     if (type == 'sale') return _recordDocument('Sales');
+    if (type == 'quotation') return _editQuotation();
     if (type == 'product') return _addProduct();
     if (type == 'contact') return _addContact();
     return _recordDocument('Purchases');
