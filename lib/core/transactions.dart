@@ -2231,7 +2231,7 @@ double availableReturnCredit(Map data, String returnId) {
   return _money(available);
 }
 
-/// Applies credit to one same-party base-currency invoice or records an actual
+/// Applies base-currency credit to one same-party invoice or records an actual
 /// refund. The caller persists the returned draft atomically.
 Map<String, dynamic> consumeReturnCredit(
   Map<String, dynamic> source, {
@@ -2266,38 +2266,63 @@ Map<String, dynamic> consumeReturnCredit(
   if (returnDate == null || createdAt.isBefore(returnDate)) {
     throw const FormatException('The credit operation must follow the return.');
   }
+  List<Map<String, dynamic>>? creditAllocations;
   final entries = <Map<String, dynamic>>[];
   final advance = sale ? 'Customer advances' : 'Supplier advances';
-  _entry(entries, advance, sale ? amount : 0, sale ? 0 : amount);
   if (invoiceId != null) {
     final invoices = (data[sale ? 'sales' : 'purchases'] as List).cast<Map>();
     final invoice = invoices.where((row) => row['id'] == invoiceId).firstOrNull;
     if (invoice == null ||
         invoice['contactId'] != returned['contactId'] ||
-        invoice['legacyImported'] == true ||
-        '${invoice['currency'] ?? baseCurrencyCode(data)}' !=
-            baseCurrencyCode(data)) {
-      throw const FormatException(
-        'Choose an open invoice for this party in the business currency.',
-      );
+        invoice['legacyImported'] == true) {
+      throw const FormatException('Choose an open invoice for this party.');
     }
     final date = DateTime.tryParse('${invoice['date']}');
-    if (date == null ||
-        date.isAfter(createdAt) ||
-        baseInvoiceOutstanding(invoice) < amount) {
-      throw const FormatException('Credit cannot exceed the invoice balance.');
+    if (date == null || date.isAfter(createdAt)) {
+      throw const FormatException(
+        'The invoice must exist before the credit is applied.',
+      );
     }
-    invoice['paid'] = _money(_number(invoice['paid']) + amount);
-    invoice['status'] = baseInvoiceOutstanding(invoice) == 0
-        ? 'Paid'
-        : 'Partial';
-    _entry(
-      entries,
-      sale ? 'Accounts receivable' : 'Accounts payable',
-      sale ? 0 : amount,
-      sale ? amount : 0,
+    final base = baseCurrencyCode(data);
+    final allocation = allocateForeignPaymentToInvoices(
+      invoices: [invoice],
+      contactId: '${returned['contactId']}',
+      direction: sale ? 'Received' : 'Paid',
+      amount: amount,
+      exchangeRate: 1,
+      currency: base,
+      baseCurrency: base,
+      data: data,
+      asOf: createdAt,
+      selectedInvoiceIds: {invoiceId},
+      restrictToSelection: true,
+    );
+    if (allocation.unallocated != 0 || allocation.settledBase != amount) {
+      throw const FormatException(
+        'Credit cannot exceed the invoice settlement value.',
+      );
+    }
+    creditAllocations = allocation.allocations;
+    final carrying = allocation.allocations.fold<double>(
+      0,
+      (total, row) => total + _number(row['amount']),
+    );
+    entries.addAll(
+      _foreignAdvanceAllocationEntries(
+        direction: sale ? 'Received' : 'Paid',
+        advanceValue: amount,
+        carryingValue: carrying,
+        realizedFxGain: allocation.realizedFxGain,
+      ),
+    );
+    final contact = (data['contacts'] as List).cast<Map>().singleWhere(
+      (row) => row['id'] == returned['contactId'],
+    );
+    contact['balance'] = _money(
+      _number(contact['balance']) + allocation.realizedFxGain,
     );
   } else {
+    _entry(entries, advance, sale ? amount : 0, sale ? 0 : amount);
     if (!{'Cash', 'Bank', 'UPI'}.contains(paymentMode)) {
       throw const FormatException('Choose Cash, Bank or UPI for the refund.');
     }
@@ -2325,7 +2350,12 @@ Map<String, dynamic> consumeReturnCredit(
     sourceId: returnId,
   );
   journal['id'] = 'RC-$operationId';
-  if (invoiceId != null) journal['invoiceId'] = invoiceId;
+  if (invoiceId != null) {
+    journal['invoiceId'] = invoiceId;
+    journal['contactId'] = returned['contactId'];
+    journal['settlementDirection'] = sale ? 'Received' : 'Paid';
+    journal['allocations'] = creditAllocations;
+  }
   (data['journals'] as List).insert(0, journal);
   _audit(
     data,
