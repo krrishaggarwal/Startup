@@ -74,6 +74,10 @@ jobs:
       - name: Build Windows release
         run: flutter build windows --release --no-pub
 
+      - name: Verify compiled Windows startup
+        timeout-minutes: 3
+        run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File tool/verify_windows_startup.ps1
+
       - name: Upload Windows release bundle
         uses: actions/upload-artifact@v4
         with:
