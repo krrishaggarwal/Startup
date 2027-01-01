@@ -91,6 +91,7 @@ Map<String, dynamic> transactionPostingIntegrityReport(
         side: expected.side,
         prefix: expected.prefix,
         accounts: expected.accounts,
+        netOfOpposite: expected.netOfOpposite,
       );
       if (actual == null) {
         warning(record, 'The ${expected.account} journal amount is invalid.');
@@ -548,7 +549,13 @@ List<_JournalExpectation> _returnExpectations(
             amount,
             accounts: const {'Accounts payable', 'Supplier advances'},
           ),
-          _JournalExpectation('Inventory', 'credit', net),
+          _JournalExpectation(
+            'Inventory / purchase price variance',
+            'credit',
+            net,
+            accounts: const {'Inventory', 'Purchase price variance'},
+            netOfOpposite: true,
+          ),
           _JournalExpectation('GST input', 'credit', tax, prefix: true),
         ];
   expected.addAll(
@@ -661,6 +668,7 @@ double? _journalAmount(
   required String account,
   required String side,
   bool prefix = false,
+  bool netOfOpposite = false,
   Set<String> accounts = const {},
 }) {
   var total = 0.0;
@@ -675,6 +683,11 @@ double? _journalAmount(
     if (!matches) continue;
     final amount = _readMoney(entry[side]);
     if (amount == null || amount < 0) return null;
+    if (netOfOpposite) {
+      final opposite = _readMoney(entry[side == 'credit' ? 'debit' : 'credit']);
+      if (opposite == null || opposite < 0) return null;
+      total -= opposite;
+    }
     total += amount;
   }
   return _money(total);
@@ -708,6 +721,7 @@ class _JournalExpectation {
     this.side,
     this.amount, {
     this.prefix = false,
+    this.netOfOpposite = false,
     this.accounts = const {},
   });
 
@@ -715,5 +729,6 @@ class _JournalExpectation {
   final String side;
   final double amount;
   final bool prefix;
+  final bool netOfOpposite;
   final Set<String> accounts;
 }

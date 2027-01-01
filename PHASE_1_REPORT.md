@@ -85,3 +85,7 @@ PHASE_1_PROGRESS.md and FEATURE_TRACKER.md record the current checkpoint. Keep t
 ## Resumed acceptance follow-up
 
 The Phase 1.3 follow-up removes the foreign-invoice restriction by reusing the existing effective-rate settlement and FX journal logic. It preserves allocation details on the credit journal for dated revaluation and interest calculations. Older base-currency credit journals are read through their original invoice link and posted ledger entries. Local analysis is clean and all 132 tests passed. Windows CI is a merge gate for the follow-up PR.
+
+## Purchase-return reconciliation follow-up
+
+The integrity report previously assumed a purchase return credited Inventory at its original invoice value. Existing weighted-average-cost postings instead split that value between Inventory and Purchase price variance. The report now reconciles their net credit, including a debit variance, while retaining tax and balance checks. Three regression fixtures verify positive, zero and negative variance and detection of a damaged posting.
