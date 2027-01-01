@@ -116,3 +116,6 @@ Compiled Windows startup probe local analysis is clean and all 143 tests passed.
 
 ## Windows startup probe result
 PR #17 at 005502d passed Windows run 53106774155, including compiled release startup. The expected Aangan Business window opened and remained running. UI Automation exposed one FLUTTERVIEW pane and no form controls. The next probe requests the legacy accessibility pattern and waits for the semantic tree before concluding whether full UI driving is available. Setup, lock/login and restart acceptance remain unverified.
+
+## Windows accessibility probe recovery
+The e6daf91 run failed because Windows PowerShell does not provide the managed LegacyIAccessiblePattern type. The app and release build passed. Replaced that unsupported managed API with native oleacc AccessibleObjectFromWindow requests, retaining client references while waiting for semantics. This uses built-in Windows APIs and adds no dependencies. PR #17 remains unmerged until the current head passes.

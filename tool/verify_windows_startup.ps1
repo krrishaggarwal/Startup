@@ -14,6 +14,23 @@ function Write-AanganAnnotation([string]$Level, [string]$Title, [string]$Message
 try {
   Add-Type -AssemblyName UIAutomationClient
   Add-Type -AssemblyName UIAutomationTypes
+  Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class AanganAccessibilityClient {
+  [DllImport("oleacc.dll")]
+  private static extern int AccessibleObjectFromWindow(
+    IntPtr window, uint objectId, ref Guid interfaceId,
+    [MarshalAs(UnmanagedType.Interface)] out object client);
+  public static object GetClientObject(IntPtr window) {
+    Guid interfaceId = new Guid("618736e0-3c3d-11cf-810c-00aa00389b71");
+    object client;
+    int result = AccessibleObjectFromWindow(window, 0xFFFFFFFC, ref interfaceId, out client);
+    if (result < 0) Marshal.ThrowExceptionForHR(result);
+    return client;
+  }
+}
+'@
   $applicationPath = (Resolve-Path -LiteralPath $Executable).Path
   $diagnosticDirectory = Join-Path ([IO.Path]::GetTempPath()) ('aangan-startup-' + [guid]::NewGuid().ToString('N'))
   [IO.Directory]::CreateDirectory($diagnosticDirectory) | Out-Null
@@ -36,6 +53,8 @@ try {
   if ($appProcess.MainWindowTitle -ne 'Aangan Business') {
     throw "Unexpected application window title: $($appProcess.MainWindowTitle)"
   }
+  $accessibilityClients = New-Object 'System.Collections.Generic.List[object]'
+  $accessibilityClients.Add([AanganAccessibilityClient]::GetClientObject($appProcess.MainWindowHandle))
   $treeDeadline = [DateTime]::UtcNow.AddSeconds(20)
   do {
     $controls = $window.FindAll(
@@ -43,11 +62,11 @@ try {
       [System.Windows.Automation.Condition]::TrueCondition
     )
     foreach ($control in $controls) {
-      $legacyPattern = $null
-      $control.TryGetCurrentPattern(
-        [System.Windows.Automation.LegacyIAccessiblePattern]::Pattern,
-        [ref]$legacyPattern
-      ) | Out-Null
+      if ($control.Current.NativeWindowHandle -ne 0) {
+        $accessibilityClients.Add([AanganAccessibilityClient]::GetClientObject(
+          [IntPtr]$control.Current.NativeWindowHandle
+        ))
+      }
     }
     if ($controls.Count -gt 1) { break }
     Start-Sleep -Milliseconds 500
