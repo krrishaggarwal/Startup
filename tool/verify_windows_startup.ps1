@@ -36,11 +36,22 @@ try {
   if ($appProcess.MainWindowTitle -ne 'Aangan Business') {
     throw "Unexpected application window title: $($appProcess.MainWindowTitle)"
   }
-  Start-Sleep -Seconds 2
-  $controls = $window.FindAll(
-    [System.Windows.Automation.TreeScope]::Descendants,
-    [System.Windows.Automation.Condition]::TrueCondition
-  )
+  $treeDeadline = [DateTime]::UtcNow.AddSeconds(20)
+  do {
+    $controls = $window.FindAll(
+      [System.Windows.Automation.TreeScope]::Descendants,
+      [System.Windows.Automation.Condition]::TrueCondition
+    )
+    foreach ($control in $controls) {
+      $legacyPattern = $null
+      $control.TryGetCurrentPattern(
+        [System.Windows.Automation.LegacyIAccessiblePattern]::Pattern,
+        [ref]$legacyPattern
+      ) | Out-Null
+    }
+    if ($controls.Count -gt 1) { break }
+    Start-Sleep -Milliseconds 500
+  } while ([DateTime]::UtcNow -lt $treeDeadline)
   $names = @(
     foreach ($control in $controls) {
       try {
