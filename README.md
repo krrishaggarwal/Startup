@@ -53,6 +53,8 @@ The purchase is ₹820 less ₹20 discount plus ₹144 GST. The sale is ₹640 l
 
 Run `flutter test test/payment_reliability_test.dart` to check both customer and supplier settlements in synthetic encrypted workspaces. A ₹150 settlement closes a ₹118 bill and leaves ₹27 on a ₹59 bill. A selected ₹47 settlement closes that balance and records a ₹20 advance. Applying it to a new ₹59 bill leaves ₹39 due, with no bank movement. A final ₹39 settlement clears all dues. Total bank movement is ₹236 in each direction. The integrity report checks original document and payment postings using their original allocation amounts.
 
+Purchase-return integrity checks reconcile the Inventory and Purchase price variance entries together, including either direction of variance.
+
 ## Return credits
 
 Payments → Return credits lists unapplied credits from sales and purchase returns. Apply a business-currency credit amount to a same-party open invoice, or record an actual Cash, Bank or UPI refund. Foreign-currency invoices use saved effective exchange rates and existing FX settlement journals. Credit can remain unapplied. Each use keeps the return reference, journal and audit history. Refunds affect cash or bank, while applications reclassify the advance against the invoice balance. Missing effective exchange rates block the application before saving.

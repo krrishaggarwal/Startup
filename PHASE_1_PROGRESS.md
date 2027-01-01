@@ -1,6 +1,6 @@
 # Phase 1 progress
 
-Current task is the Phase 1.3 acceptance follow-up on codex/phase-1-acceptance-followup. PR #12 is merged. Resume from the latest entry below.
+Current task is the Phase 1.3 reconciliation follow-up on codex/phase-1-return-reconciliation. PRs #12 and #13 are merged. Resume from the latest entry below.
 
 ## Completed
 - Phase 1.1 merged through PR #3 at 16dd54f. Analysis clean, 106 tests passed, Windows release CI 52998270202 passed.
@@ -85,3 +85,10 @@ The remaining automatable Phase 1.3 gap is foreign invoice return-credit applica
 Local Flutter analysis is clean and all 132 tests passed. Four customer/supplier full/partial FX cases verify ₹100 credit consumption, ₹80 carrying settlement, ₹20 gain/loss, ₹18 residual credit, no bank movement, encrypted persistence and backdated revaluation to ₹90 carrying value. Two interest tests compare non-cash credit history with equivalent dated settlement history and also verify older base-currency journal read compatibility. Existing payment, FX, interest and sync suites pass.
 
 Next create the focused follow-up PR targeting codex/aangan-cloud, verify its actual Windows CI and review results, and merge only after all gates pass. Then inspect the remaining Phase 1 acceptance gaps. PR #12 is already merged and must not be repeated.
+
+## Return reconciliation follow-up
+PR #13 merged at 1302111 after Windows run 53102814404 passed analysis, all 132 tests, Portable checks, release build and artifact upload. Fetched the development branch and verified ancestry.
+
+A new regression confirmed valid purchase returns with weighted-average carrying cost different from invoice price produce a false integrity warning. The report now reconciles the net Inventory and Purchase price variance entries against the taxable return amount. Existing tax and journal checks remain active. The three fixtures use original costs ₹40, ₹100 and ₹200, producing positive, zero and negative price variance. Deliberate journal damage must still be reported. The posting and valuation calculation is unchanged. Run the full suite and Windows CI before integrating this focused task.
+
+Return reconciliation follow-up analysis is clean and all 135 automated tests passed. Create its task PR, verify actual Windows CI, review and merge. The next automatable usability gap is return-credit cross-field validation before closing the dialog, preserving amount and selection after an error.
