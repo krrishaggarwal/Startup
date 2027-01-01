@@ -119,3 +119,6 @@ PR #17 at 005502d passed Windows run 53106774155, including compiled release sta
 
 ## Windows accessibility probe recovery
 The e6daf91 run failed because Windows PowerShell does not provide the managed LegacyIAccessiblePattern type. The app and release build passed. Replaced that unsupported managed API with native oleacc AccessibleObjectFromWindow requests, retaining client references while waiting for semantics. This uses built-in Windows APIs and adds no dependencies. PR #17 remains unmerged until the current head passes.
+
+## Native accessibility result and next probe
+The bf3f765 run 53108093579 passed, including native accessibility requests and compiled startup. UI Automation still reported one FLUTTERVIEW pane. The next probe temporarily enables the hosted user's screen-reader flag, restores it afterward with verification, reports native child counts and captures the application window for diagnosis. It operates only in the ephemeral Windows CI host. This establishes whether controls are unavailable or the client interface needs another route. Full workflow acceptance remains open.
