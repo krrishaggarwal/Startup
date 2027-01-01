@@ -82,6 +82,18 @@ The work uses synthetic data and existing dependencies. The dependency lockfile,
 
 PHASE_1_PROGRESS.md and FEATURE_TRACKER.md record the current checkpoint. Keep the acceptance gaps open until verified in the appropriate Windows environment and devices. Phase 2 requires a separate scope decision.
 
+## Remaining Phase 1 acceptance gates
+
+| Gate | Required evidence |
+| --- | --- |
+| Full Windows application workflow | On an interactive Windows desktop with only synthetic books, complete first setup, lock/login, application exit and restart. Enter the combined purchase, sale, part receipt, return, order cancellation and expense through the visible forms. Reconcile the stock, dues, trial balance, audit and ₹970 inventory, ₹390 receivables, ₹944 payables, ₹900 cash, ₹200 bank and ₹170 profit from `test/phase_one_combined_regression_test.dart`. Record any difference before changing posting rules. |
+| Backup and recovery UI | Export a manual encrypted backup, restore into an isolated workspace, compare all record collections and totals, then try a corrupt copy and wrong credential. Confirm the original remains usable and the pre-restore safety copy is visible. |
+| Installed/Portable continuity | With a removable drive and a second Windows PC, verify allowed volume selection, unplug/replug handling, cross-PC reopen and restore. Keep test data separate from real business books. |
+| New-user usability | Ask a first-time reviewer to use the common-action menu, sales/purchase/payment/return/expense forms, inline errors, empty states, keyboard focus, Ctrl+K search and Ctrl+Shift+L lock. Record the exact screen and action for any failure. |
+| Posted corrections and closed periods | Obtain an accounting policy decision for correction and period-close semantics before implementing controls. Existing return and order-cancel regressions do not establish this policy. |
+
+The hosted Windows CI verifies the compiled release opens its expected window and stays running. UI Automation exposed only the top Flutter pane, so CI has not verified the listed form workflow. None of these gates is marked passed by the automated startup check.
+
 ## Resumed acceptance follow-up
 
 The Phase 1.3 follow-up removes the foreign-invoice restriction by reusing the existing effective-rate settlement and FX journal logic. It preserves allocation details on the credit journal for dated revaluation and interest calculations. Older base-currency credit journals are read through their original invoice link and posted ledger entries. Local analysis is clean and all 132 tests passed. Windows CI is a merge gate for the follow-up PR.
