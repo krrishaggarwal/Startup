@@ -11,6 +11,7 @@ class FieldsDialog extends StatefulWidget {
     this.obscureFields = const {},
     this.selectOptions = const {},
     this.validators = const {},
+    this.validateValues,
   });
 
   final String title;
@@ -21,6 +22,7 @@ class FieldsDialog extends StatefulWidget {
   final Set<String> obscureFields;
   final Map<String, List<String>> selectOptions;
   final Map<String, String? Function(String)> validators;
+  final Map<String, String> Function(Map<String, String>)? validateValues;
 
   @override
   State<FieldsDialog> createState() => _FieldsDialogState();
@@ -28,6 +30,7 @@ class FieldsDialog extends StatefulWidget {
 
 class _FieldsDialogState extends State<FieldsDialog> {
   final _form = GlobalKey<FormState>();
+  Map<String, String> _errors = {};
   late final Map<String, TextEditingController> _controllers = {
     for (final field in widget.fields)
       field.$1: TextEditingController(
@@ -56,17 +59,19 @@ class _FieldsDialogState extends State<FieldsDialog> {
     if (name == 'name' && text.isEmpty) return 'Enter a name.';
     final options = widget.selectOptions[name];
     if (options != null && !options.contains(text)) return 'Choose an option.';
-    return widget.validators[name]?.call(text);
+    return widget.validators[name]?.call(text) ?? _errors[name];
   }
 
   void _save() {
-    if (!_form.currentState!.validate()) return;
-    Navigator.pop(context, {
+    final values = <String, String>{
       for (final entry in _controllers.entries)
         entry.key: entry.value.text.trim(),
       ..._selections,
       if (widget.selectType) '_type': _type,
-    });
+    };
+    setState(() => _errors = widget.validateValues?.call(values) ?? {});
+    if (!_form.currentState!.validate() || _errors.isNotEmpty) return;
+    Navigator.pop(context, values);
   }
 
   @override

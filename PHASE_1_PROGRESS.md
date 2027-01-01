@@ -1,6 +1,6 @@
 # Phase 1 progress
 
-Current task is the Phase 1.3 reconciliation follow-up on codex/phase-1-return-reconciliation. PRs #12 and #13 are merged. Resume from the latest entry below.
+Current task is the Phase 1.8 return-credit form follow-up on codex/phase-1-return-form-validation. PRs #12–#14 are merged. Resume from the latest entry below.
 
 ## Completed
 - Phase 1.1 merged through PR #3 at 16dd54f. Analysis clean, 106 tests passed, Windows release CI 52998270202 passed.
@@ -92,3 +92,10 @@ PR #13 merged at 1302111 after Windows run 53102814404 passed analysis, all 132 
 A new regression confirmed valid purchase returns with weighted-average carrying cost different from invoice price produce a false integrity warning. The report now reconciles the net Inventory and Purchase price variance entries against the taxable return amount. Existing tax and journal checks remain active. The three fixtures use original costs ₹40, ₹100 and ₹200, producing positive, zero and negative price variance. Deliberate journal damage must still be reported. The posting and valuation calculation is unchanged. Run the full suite and Windows CI before integrating this focused task.
 
 Return reconciliation follow-up analysis is clean and all 135 automated tests passed. Create its task PR, verify actual Windows CI, review and merge. The next automatable usability gap is return-credit cross-field validation before closing the dialog, preserving amount and selection after an error.
+
+## Return-credit form follow-up
+PR #14 merged at 8d91eac after Windows run 53103712572 passed analysis, all 135 tests, Portable checks, release build and artifact upload. Fetched the updated development branch and verified ancestry.
+
+Shared fields dialogs now accept cross-field validation. The return-credit form validates a discarded domain draft before closing, retaining entered values on invalid amount, invoice choice or missing-rate errors. The actual save rechecks current books. Invoice labels include currency. The widget test verifies retained amount and invoice selection, inline errors and successful correction. Focused form tests passed. Run full analysis/tests and Windows CI before integrating.
+
+Return-credit form follow-up analysis is clean and all 136 tests passed. Create the focused PR and verify Windows CI before merging. The next acceptance inspection is pending login/unlock submissions and recovery controls using synthetic widget callbacks, preserving existing authentication behavior.

@@ -89,3 +89,7 @@ The Phase 1.3 follow-up removes the foreign-invoice restriction by reusing the e
 ## Purchase-return reconciliation follow-up
 
 The integrity report previously assumed a purchase return credited Inventory at its original invoice value. Existing weighted-average-cost postings instead split that value between Inventory and Purchase price variance. The report now reconciles their net credit, including a debit variance, while retaining tax and balance checks. Three regression fixtures verify positive, zero and negative variance and detection of a damaged posting.
+
+## Return-credit form follow-up
+
+Cross-field validation now keeps the return-credit dialog open with entered amounts and invoice selections preserved. A pure domain draft validates amount limits, invoice selection and saved-rate availability before closing. Saving rechecks the current books. Invoice labels identify their currency.

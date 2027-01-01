@@ -57,7 +57,7 @@ Purchase-return integrity checks reconcile the Inventory and Purchase price vari
 
 ## Return credits
 
-Payments → Return credits lists unapplied credits from sales and purchase returns. Apply a business-currency credit amount to a same-party open invoice, or record an actual Cash, Bank or UPI refund. Foreign-currency invoices use saved effective exchange rates and existing FX settlement journals. Credit can remain unapplied. Each use keeps the return reference, journal and audit history. Refunds affect cash or bank, while applications reclassify the advance against the invoice balance. Missing effective exchange rates block the application before saving.
+Payments → Return credits lists unapplied credits from sales and purchase returns. Apply a business-currency credit amount to a same-party open invoice, or record an actual Cash, Bank or UPI refund. Foreign-currency invoices use saved effective exchange rates and existing FX settlement journals. Credit can remain unapplied. Each use keeps the return reference, journal and audit history. Refunds affect cash or bank, while applications reclassify the advance against the invoice balance. Missing effective exchange rates block the application before saving. The form retains entered amounts and invoice selections when validation fails and labels invoices with their currency.
 
 Conflicting sync packages involving return credits require review before merging. Packages that overspend a return credit are rejected atomically.
 

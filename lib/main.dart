@@ -9344,19 +9344,41 @@ class _AppHomeState extends ConsumerState<AppHome> {
       final invoices = (data[invoiceKey] as List).cast<Map>().where((row) =>
           row['contactId'] == credit['contactId'] && row['legacyImported'] != true &&
           baseInvoiceOutstanding(row) > 0).toList();
+      final invoiceOptions = {
+        for (final invoice in invoices)
+          '${invoice['number']} · ${invoice['currency'] ?? baseCurrencyCode(data)}': invoice,
+      };
       final values = await _fieldsDialog(
         'Use return credit',
         [('action', 'Action'), ('amount', 'Amount in business currency'),
          ('invoice', 'Invoice for application'), ('paymentMode', 'Refund account')],
+        validateValues: (values) {
+          final applying = values['action'] == 'Apply to invoice';
+          final invoice = invoiceOptions[values['invoice']];
+          if (applying && invoice == null) {
+            return {'invoice': 'Choose an open invoice for this credit.'};
+          }
+          try {
+            consumeReturnCredit(data,
+              returnId: '${credit['id']}', operationId: 'preview-${_id()}',
+              amount: double.tryParse(values['amount'] ?? '') ?? double.nan,
+              createdAt: DateTime.now(), actor: '${currentUser['username'] ?? 'Owner'}',
+              invoiceId: applying ? '${invoice!['id']}' : null,
+              paymentMode: values['paymentMode'] ?? 'Bank');
+            return {};
+          } on FormatException catch (error) {
+            return {'amount': error.message};
+          }
+        },
         selectOptions: {
           'action': ['Apply to invoice', 'Record refund'],
-          'invoice': ['Choose an invoice', ...invoices.map((row) => '${row['number']}')],
+          'invoice': ['Choose an invoice', ...invoiceOptions.keys],
           'paymentMode': ['Bank', 'Cash', 'UPI'],
         },
       );
       if (values == null || !mounted) return;
       final applying = values['action'] == 'Apply to invoice';
-      final invoice = invoices.where((row) => row['number'] == values['invoice']).firstOrNull;
+      final invoice = invoiceOptions[values['invoice']];
       if (applying && invoice == null) {
         _notice('Choose an open invoice for the credit application.');
         return;
@@ -10309,12 +10331,13 @@ class _AppHomeState extends ConsumerState<AppHome> {
     Set<String> obscureFields = const {},
     Map<String, List<String>> selectOptions = const {},
     Map<String, String? Function(String)> validators = const {},
+    Map<String, String> Function(Map<String, String>)? validateValues,
   }) => showDialog<Map<String, String>>(
     context: context,
     builder: (_) => FieldsDialog(title: title, fields: fields, initial: initial,
       selectType: selectType, initialType: initialType,
       obscureFields: obscureFields, selectOptions: selectOptions,
-      validators: validators),
+      validators: validators, validateValues: validateValues),
   );
 
   void _showRecord(Map r, String label) {
