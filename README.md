@@ -69,6 +69,8 @@ Authentication screens permit one pending keyboard submission and safely handle 
 
 Windows CI also launches the compiled release, checks that its expected window remains open, and closes the test process. Setup, lock, login and restart still require application-level acceptance.
 
+Orders show an empty-state suggestion only for the sales and purchase order actions available to the current role. Search misses have separate feedback.
+
 ## Persistence regression
 
 `test/workspace_snapshot_reliability_test.dart` verifies that save captures nested records before yielding, recovers an authenticated backup after a damaged manifest, rejects a wrong key and reopens the recovered fixture in a separate Dart process. Full Windows app restart and installed/portable device continuity remain acceptance checks.
