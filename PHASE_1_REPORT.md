@@ -1,6 +1,12 @@
 # Aangan Phase 1 verification report
 
-Phase 1 remains Partial. Development and automated checks cover all ten task areas, with Windows/manual/device acceptance and workflow gaps listed below.
+Phase 1 delivery is closed with explicit deferrals. Development and automated checks cover all ten task areas; individual features with material gaps remain Partial.
+
+## User acceptance and evidence boundary
+
+On 2027-01-01, the user reported completing manual Phase 1 testing on their Windows laptop and being satisfied with the functionality tested. This is a general, user-reported acceptance of that tested functionality. The user did not provide a scenario-by-scenario record, accounting figures, screenshots, test dates or a list of devices. No individual acceptance gate below is marked passed solely from that statement.
+
+Automated verification is separate. The Phase 1 pull requests passed their cited Flutter analysis, full test suite and Windows CI release gates. The final pre-closure suite contained 145 passing tests. The hosted Windows startup probe checked that the compiled release opened its window; it did not drive the application forms.
 
 ## Delivered work
 
@@ -31,7 +37,7 @@ Every merged task passed local Flutter analysis, its full automated suite, and W
 | 1.8 Forms | [10](https://github.com/krrishaggarwal/Startup/pull/10) | 121 | [53029431785](https://github.com/krrishaggarwal/Startup/actions/runs/53029431785) |
 | 1.9 Search/keyboard | [11](https://github.com/krrishaggarwal/Startup/pull/11) | 124 | [53030981247](https://github.com/krrishaggarwal/Startup/actions/runs/53030981247) |
 
-Task 1.10 adds combined transaction/recovery and automatic-backup regressions. Final local Flutter analysis is clean and all 126 tests passed. Accounting-year, login-limiter, Portable-path and Portable KDF compatibility verifiers passed. The [final verification PR #12](https://github.com/krrishaggarwal/Startup/pull/12) carries its [current Windows CI evidence](https://github.com/krrishaggarwal/Startup/pull/12/checks).
+Task 1.10 added combined transaction/recovery and automatic-backup regressions. Local Flutter analysis was clean and all 126 tests passed at that checkpoint. Accounting-year, login-limiter, Portable-path and Portable KDF compatibility verifiers passed. [PR #12](https://github.com/krrishaggarwal/Startup/pull/12) merged after [Windows CI 53032942073](https://github.com/krrishaggarwal/Startup/actions/runs/53032942073) passed. Later follow-ups raised the full suite to 145 tests.
 
 An earlier Phase 1.9 Windows test run failed. Both log-download routes were denied by the Cloud network. Its initial annotation reported only exit code 1. The diagnostic run passed. The first Windows failure remains unconfirmed. A later local run reproduced a flaky backup assertion that searched encoded ciphertext for the short substring Tea. That assertion now checks the serialized plaintext field instead. Future failures expose captured output through check annotations.
 
@@ -82,7 +88,7 @@ The work uses synthetic data and existing dependencies. The dependency lockfile,
 
 PHASE_1_PROGRESS.md and FEATURE_TRACKER.md record the current checkpoint. Keep the acceptance gaps open until verified in the appropriate Windows environment and devices. Phase 2 requires a separate scope decision.
 
-## Remaining Phase 1 acceptance gates
+## Deferred and unverified requirements
 
 | Gate | Required evidence |
 | --- | --- |
@@ -93,6 +99,8 @@ PHASE_1_PROGRESS.md and FEATURE_TRACKER.md record the current checkpoint. Keep t
 | Posted corrections and closed periods | Obtain an accounting policy decision for correction and period-close semantics before implementing controls. Existing return and order-cancel regressions do not establish this policy. |
 
 The hosted Windows CI verifies the compiled release opens its expected window and stays running. UI Automation exposed only the top Flutter pane, so CI has not verified the listed form workflow. None of these gates is marked passed by the automated startup check.
+
+The user's general Windows acceptance does not establish which, if any, of these specific gates they exercised. Keep them deferred or unverified until their own evidence is recorded. Closed-period controls and broader posted-voucher correction semantics are an accounting-policy decision for a later approved task. Portable media and cross-PC recovery need the relevant physical devices. These deferrals do not change existing accounting or storage behavior.
 
 ## Resumed acceptance follow-up
 
