@@ -1,0 +1,83 @@
+# Aangan Phase 1 verification report
+
+Phase 1 remains Partial. Development and automated checks cover all ten task areas, with Windows/manual/device acceptance and workflow gaps listed below.
+
+## Delivered work
+
+- Sales/purchase and payment regressions reconcile exact stock, valuation, dues, journals, audit and encrypted reopening.
+- Return credits support full and partial use through linked applications and recorded refunds. Duplicate/excess use is rejected. Sync rejects overspent credits and defers conflicting packages involving credits for review.
+- Expenses have category, Cash/Bank/UPI, cost-centre P&L and failed-save regressions.
+- Queued saves capture nested data before yielding. Caller edits after save invocation cannot change the saved snapshot.
+- Backup tests cover isolated restore, corruption/wrong-key rejection, five-copy retention, unrelated-file preservation and visible automatic-backup failure after a safe save.
+- The header New menu exposes role-permitted common workflows from every page.
+- Shared forms retain invalid input and display inline errors. Expense amounts validate before closing.
+- Global search filters products, people and documents by role. Financial documents additionally require report access. Ctrl+K opens search and Ctrl+Shift+L locks.
+- Lock closes transient routes. An in-flight save cannot repopulate a locked session.
+- Windows test failures now emit accessible annotations. Portable-path diagnostics use platform-specific expectations and run explicitly on Windows CI.
+
+## Merged task evidence
+
+Every merged task passed local Flutter analysis, its full automated suite, and Windows CI release build and artifact upload.
+
+| Task | PR | Local tests | Passing Windows run |
+| --- | --- | --- | --- |
+| 1.1 Sales/purchases | [3](https://github.com/krrishaggarwal/Startup/pull/3) | 106 | [52998270202](https://github.com/krrishaggarwal/Startup/actions/runs/52998270202) |
+| 1.2 Payments | [4](https://github.com/krrishaggarwal/Startup/pull/4) | 108 | [53022631490](https://github.com/krrishaggarwal/Startup/actions/runs/53022631490) |
+| 1.3 Returns/cancellations | [5](https://github.com/krrishaggarwal/Startup/pull/5) | 114 | [53024472251](https://github.com/krrishaggarwal/Startup/actions/runs/53024472251) |
+| 1.4 Expenses | [6](https://github.com/krrishaggarwal/Startup/pull/6) | 115 | [53025409094](https://github.com/krrishaggarwal/Startup/actions/runs/53025409094) |
+| 1.5 Persistence | [7](https://github.com/krrishaggarwal/Startup/pull/7) | 116 | [53026416037](https://github.com/krrishaggarwal/Startup/actions/runs/53026416037) |
+| 1.6 Backup/restore | [8](https://github.com/krrishaggarwal/Startup/pull/8) | 118 | [53027469035](https://github.com/krrishaggarwal/Startup/actions/runs/53027469035) |
+| 1.7 Workflows | [9](https://github.com/krrishaggarwal/Startup/pull/9) | 120 | [53028419615](https://github.com/krrishaggarwal/Startup/actions/runs/53028419615) |
+| 1.8 Forms | [10](https://github.com/krrishaggarwal/Startup/pull/10) | 121 | [53029431785](https://github.com/krrishaggarwal/Startup/actions/runs/53029431785) |
+| 1.9 Search/keyboard | [11](https://github.com/krrishaggarwal/Startup/pull/11) | 124 | [53030981247](https://github.com/krrishaggarwal/Startup/actions/runs/53030981247) |
+
+Task 1.10 adds combined transaction/recovery and automatic-backup regressions. Final local Flutter analysis is clean and all 126 tests passed. Accounting-year, login-limiter, Portable-path and Portable KDF compatibility verifiers passed. The [final verification PR #12](https://github.com/krrishaggarwal/Startup/pull/12) carries its [current Windows CI evidence](https://github.com/krrishaggarwal/Startup/pull/12/checks).
+
+An earlier Phase 1.9 Windows test run failed. Both log-download routes were denied by the Cloud network. Its initial annotation reported only exit code 1. The diagnostic run passed. The first Windows failure remains unconfirmed. A later local run reproduced a flaky backup assertion that searched encoded ciphertext for the short substring Tea. That assertion now checks the serialized plaintext field instead. Future failures expose captured output through check annotations.
+
+## Combined accounting fixture
+
+The combined test purchases stock, posts a discounted sale, collects ₹200, returns 1 kg tea, cancels an open order and records ₹100 rent. The same figures must survive encrypted reopening, isolated restore and a rejected corrupt restore.
+
+| Closing figure | Expected |
+| --- | --- |
+| Tea / coffee | 17 kg / 3 kg |
+| Inventory | ₹970 |
+| Receivables / payables | ₹390 / ₹944 |
+| Cash / bank | ₹900 / ₹200 |
+| Input CGST / SGST | ₹72 / ₹72 |
+| Output CGST / SGST | ₹45 / ₹45 |
+| Profit | ₹170 |
+| Trial balance difference | ₹0 |
+
+## Original requirement cross-check
+
+The two Phase 1 bullets in aangan_full_prompt.md remain the scope. Evidence paths below are relative to test/ unless stated otherwise.
+
+| Original requirement | Automated/source evidence | Remaining acceptance |
+| --- | --- | --- |
+| Sales/purchases | transaction_reliability_test.dart, combined regression | Windows form entry and reopen |
+| Part payments | payment_reliability_test.dart, combined regression | Windows multi-invoice selection |
+| Returns | return_credit_reliability_test.dart, existing FX/cost-centre tests | Foreign-currency invoice targets in the new credit workflow |
+| Cancellations | order_cancellation_reliability_test.dart, combined regression | Posted-voucher corrections beyond linked returns and closed-period controls |
+| Expenses | expense_reliability_test.dart, cost-centre suite | Windows entry and failed-save feedback |
+| Restart | workspace_snapshot_reliability_test.dart, separate Dart process | Full Windows app restart, lock/login and installed/portable continuity |
+| Backup/restore | backup and automatic-backup tests, combined regression | UI credentials/safety-copy acceptance and physical-drive restore/unplug |
+| Fix failures first | Posting reconciliation, snapshot isolation and lock/save race fixes | Monitor the unexplained initial Windows test failure |
+| Navigation/common tasks | WorkspaceActions and role-filtered widget tests | Beginner walkthrough |
+| Clear labels/inline errors | FieldsDialog, expense validator and widget test | Review all custom document forms |
+| Keyboard use | Ctrl+K, Ctrl+Shift+L and standard Material focus controls | Complete Windows focus order/shortcut walkthrough |
+| Global search | Core and widget search tests | Live Windows navigation acceptance |
+| Useful empty states | Search prompts/no-match feedback, existing order/record/product/person states | Review with a new user |
+
+## Decisions and review
+
+Credit consumption uses immutable source-linked journals and existing encrypted journal storage. Applications currently target same-party invoices in the business currency. Refunds record actual base-currency Cash/Bank/UPI movements. The original return, GST and valuation postings remain authoritative.
+
+Conflicting sync packages involving credits require review because timestamp resolution could combine incompatible financial states. This conservative behavior still needs two-PC acceptance.
+
+The work uses synthetic data and existing dependencies. The dependency lockfile, schema, encryption format and statutory policies retain their established definitions. All task PRs target codex/aangan-cloud.
+
+## Resumption
+
+PHASE_1_PROGRESS.md and FEATURE_TRACKER.md record the current checkpoint. Keep the acceptance gaps open until verified in the appropriate Windows environment and devices. Phase 2 requires a separate scope decision.

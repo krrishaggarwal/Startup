@@ -23,7 +23,7 @@ void main() {
       await source.save(data);
       final backup = File('${root.path}/export/books.enc');
       await source.exportBackup(backup);
-      expect(await backup.readAsString(), isNot(contains('Tea')));
+      expect(await backup.readAsString(), isNot(contains('"name":"Tea"')));
       final isolated = BusinessStore(Directory('${root.path}/isolated'), key);
       final restored = await isolated.restoreFromBackup(backup);
       checkBooks(restored, sold: true, cash: cash);
