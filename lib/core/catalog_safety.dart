@@ -6,6 +6,7 @@ bool productHasHistory(Map<String, dynamic> data, String productId) {
     'purchases',
     'returns',
     'stockMovements',
+    'quotations',
   ]) {
     for (final raw in data[collection] as List? ?? const []) {
       if (raw is! Map) continue;
