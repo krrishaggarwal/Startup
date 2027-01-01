@@ -67,7 +67,7 @@ Conflicting sync packages involving return credits require review before merging
 
 Authentication screens permit one pending keyboard submission and safely handle a failed request after navigating away. Synthetic widget tests cover login, owner setup, portable unlock and missing-key recovery controls.
 
-Windows CI also launches the compiled release, checks that its expected window remains open, and closes the test process. Setup, lock, login and restart still require application-level acceptance.
+Windows CI also launches the compiled release, checks that its expected window remains open, and closes the test process. The user separately confirmed satisfaction with the Phase 1 functionality they manually tested on a Windows laptop. Their confirmation did not identify individual setup, lock, login or restart scenarios.
 
 Orders show an empty-state suggestion only for the sales and purchase order actions available to the current role. Search misses have separate feedback.
 
@@ -93,7 +93,7 @@ Use the header search button or Ctrl+K to find products by name/SKU/barcode, peo
 
 ## Phase 1 verification report
 
-[PHASE_1_REPORT.md](PHASE_1_REPORT.md) consolidates task PRs, Windows builds, combined accounting figures, the original requirement cross-check and remaining acceptance gates. [PHASE_1_PROGRESS.md](PHASE_1_PROGRESS.md) records decisions and resumption details. Phase 1 remains Partial pending an interactive Windows walkthrough, physical-drive checks, newcomer review and a closed-period policy decision.
+[PHASE_1_REPORT.md](PHASE_1_REPORT.md) consolidates task PRs, Windows builds, combined accounting figures, the original requirement cross-check and deferred acceptance gates. [PHASE_1_PROGRESS.md](PHASE_1_PROGRESS.md) records decisions and resumption details. Phase 1 delivery is closed on the user's general Windows acceptance, with individual Partial rows retained in the tracker. Physical-drive/cross-PC recovery, documented workflow-specific acceptance, newcomer review and closed-period policy remain deferred or unverified. Phase 2 requires separate plan approval.
 
 ## Current workflows
 
