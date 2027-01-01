@@ -217,3 +217,56 @@ const _minorUnits = <String, int>{
   'XAF': 0,
   'XOF': 0,
 };
+
+/// Settlement history includes non-cash return credit journals. The projected
+/// direction is used by invoice history consumers, with no payment persisted.
+Iterable<Map> invoiceSettlementRecords(Map<String, dynamic> data) sync* {
+  yield* (data['payments'] as List? ?? const []).whereType<Map>();
+  for (final journal
+      in (data['journals'] as List? ?? const []).whereType<Map>()) {
+    if (journal['sourceType'] != 'returnCreditApplication') continue;
+    if (journal['allocations'] is List) {
+      yield {...journal, 'type': journal['settlementDirection']};
+      continue;
+    }
+    // Older base-currency credit journals stored the invoice link and ledger
+    // entries. Read those posted facts without rewriting the original record.
+    for (final collection in ['sales', 'purchases']) {
+      final invoice = (data[collection] as List? ?? const [])
+          .whereType<Map>()
+          .where((row) => row['id'] == journal['invoiceId'])
+          .firstOrNull;
+      if (invoice == null ||
+          invoice['legacyImported'] == true ||
+          normalizeCurrencyCode(
+                '${invoice['currency'] ?? baseCurrencyCode(data)}',
+              ) !=
+              baseCurrencyCode(data)) {
+        continue;
+      }
+      final customer = collection == 'sales';
+      final amount = (journal['entries'] as List? ?? const [])
+          .whereType<Map>()
+          .where(
+            (entry) =>
+                entry['account'] ==
+                (customer ? 'Accounts receivable' : 'Accounts payable'),
+          )
+          .fold<double>(
+            0,
+            (total, entry) =>
+                total +
+                (entry[customer ? 'credit' : 'debit'] as num? ?? 0).toDouble(),
+          );
+      if (!amount.isFinite || amount <= 0) continue;
+      yield {
+        ...journal,
+        'contactId': invoice['contactId'],
+        'type': customer ? 'Received' : 'Paid',
+        'allocations': [
+          {'documentId': invoice['id'], 'amount': amount},
+        ],
+      };
+    }
+  }
+}

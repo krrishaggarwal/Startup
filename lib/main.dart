@@ -9343,8 +9343,7 @@ class _AppHomeState extends ConsumerState<AppHome> {
       final invoiceKey = credit['kind'] == 'sale' ? 'sales' : 'purchases';
       final invoices = (data[invoiceKey] as List).cast<Map>().where((row) =>
           row['contactId'] == credit['contactId'] && row['legacyImported'] != true &&
-          baseInvoiceOutstanding(row) > 0 &&
-          '${row['currency'] ?? baseCurrencyCode(data)}' == baseCurrencyCode(data)).toList();
+          baseInvoiceOutstanding(row) > 0).toList();
       final values = await _fieldsDialog(
         'Use return credit',
         [('action', 'Action'), ('amount', 'Amount in business currency'),

@@ -286,8 +286,7 @@ _PaidAmounts _paidAsOf(
   var throughForeign = 0.0;
   var allBase = 0.0;
   var allForeign = 0.0;
-  for (final payment
-      in (data['payments'] as List? ?? const []).whereType<Map>()) {
+  for (final payment in invoiceSettlementRecords(data)) {
     if (payment['legacyImported'] == true) continue;
     final allocations = (payment['allocations'] as List? ?? const [])
         .whereType<Map>()
@@ -408,8 +407,7 @@ void _restateLaterFxEvents({
   if (adjustment == 0 || foreignOutstanding <= 0) return;
   final invoiceId = '${invoice['id']}';
   final events = <_FxLaterEvent>[];
-  for (final payment
-      in (data['payments'] as List? ?? const []).whereType<Map>()) {
+  for (final payment in invoiceSettlementRecords(data)) {
     if (payment['legacyImported'] == true) continue;
     for (final allocation
         in (payment['allocations'] as List? ?? const []).whereType<Map>()) {
@@ -520,9 +518,14 @@ void _restatePaymentEvent({
       .whereType<Map>()
       .where(
         (row) =>
-            '${row['sourceId'] ?? ''}' == paymentId &&
-            row['sourceType'] ==
-                (batchId == null ? 'payment' : 'paymentAllocation') &&
+            (payment['sourceType'] == 'returnCreditApplication'
+                ? row['id'] == paymentId &&
+                      row['sourceType'] == 'returnCreditApplication'
+                : '${row['sourceId'] ?? ''}' == paymentId &&
+                      row['sourceType'] ==
+                          (batchId == null
+                              ? 'payment'
+                              : 'paymentAllocation')) &&
             (batchId == null || '${row['allocationBatchId'] ?? ''}' == batchId),
       )
       .firstOrNull;

@@ -1,12 +1,12 @@
 # Phase 1 progress
 
-Latest checkpoint is Phase 1.10 on codex/phase-1-10-final-verification. The final task PR provides authoritative CI and merge status. PHASE_1_REPORT.md lists evidence and open acceptance gaps.
+Current task is the Phase 1.3 acceptance follow-up on codex/phase-1-acceptance-followup. PR #12 is merged. Resume from the latest entry below.
 
 ## Completed
 - Phase 1.1 merged through PR #3 at 16dd54f. Analysis clean, 106 tests passed, Windows release CI 52998270202 passed.
 - Phase 1.2 merged through PR #4 at 3ee0a23. Analysis clean, 108 tests and posting verifier passed. Windows release CI 53022631490 passed. Original posting reconciliation now accounts for subsequent settlement and advance allocation.
 
-## Current task
+## Historical starting task
 Phase 1.3 on codex/phase-1-3-returns-cancellations. The user approved return credit application and refunds, including partial use, through the expanded authorization. Implement dedicated journals linked to the return and derive available credit from journal history. This preserves the existing return and avoids introducing a fictional payment. Keep the original GST and valuation postings.
 
 ## Verification limits
@@ -75,3 +75,13 @@ Analysis clean and all 126 automated tests passed after correcting the flaky ass
 
 ## Final pull request
 Phase 1.10 is PR #12, https://github.com/krrishaggarwal/Startup/pull/12, with implementation verification checkpoint 5a5fa08. The PR's current checks and merge state are authoritative. A documentation follow-up records this link before the final CI gate. After all checks pass, merge the exact checked head into codex/aangan-cloud, fetch and verify ancestry and a clean working tree. The remaining acceptance checklist is in PHASE_1_REPORT.md.
+
+## Resumed checkpoint
+PR #12 merged at ccdd1f6 after Windows run 53032942073 passed analysis, all tests, Portable volume checks, release build and artifact upload. Fetched the updated branch and verified ancestry. There were no unfinished changes or other pending PRs. Completed tasks have not been repeated.
+
+The remaining automatable Phase 1.3 gap is foreign invoice return-credit application. Regression tests first failed on the previous base-currency restriction. The implementation now reuses allocateForeignPaymentToInvoices and the existing advance reclassification journal builder, using saved effective rates. Missing rates and excess settlement reject the draft. Customer/supplier FX gain/loss and contact balances follow existing settlement policy. No cash movement is invented. Full and partial settlement, unchanged bank balances and encrypted reopen are checked next.
+
+## FX follow-up verification
+Local Flutter analysis is clean and all 132 tests passed. Four customer/supplier full/partial FX cases verify ₹100 credit consumption, ₹80 carrying settlement, ₹20 gain/loss, ₹18 residual credit, no bank movement, encrypted persistence and backdated revaluation to ₹90 carrying value. Two interest tests compare non-cash credit history with equivalent dated settlement history and also verify older base-currency journal read compatibility. Existing payment, FX, interest and sync suites pass.
+
+Next create the focused follow-up PR targeting codex/aangan-cloud, verify its actual Windows CI and review results, and merge only after all gates pass. Then inspect the remaining Phase 1 acceptance gaps. PR #12 is already merged and must not be repeated.

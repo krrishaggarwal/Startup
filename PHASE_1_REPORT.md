@@ -58,7 +58,7 @@ The two Phase 1 bullets in aangan_full_prompt.md remain the scope. Evidence path
 | --- | --- | --- |
 | Sales/purchases | transaction_reliability_test.dart, combined regression | Windows form entry and reopen |
 | Part payments | payment_reliability_test.dart, combined regression | Windows multi-invoice selection |
-| Returns | return_credit_reliability_test.dart, existing FX/cost-centre tests | Foreign-currency invoice targets in the new credit workflow |
+| Returns | return_credit_reliability_test.dart, existing FX/cost-centre tests | Windows FX credit-selection walkthrough |
 | Cancellations | order_cancellation_reliability_test.dart, combined regression | Posted-voucher corrections beyond linked returns and closed-period controls |
 | Expenses | expense_reliability_test.dart, cost-centre suite | Windows entry and failed-save feedback |
 | Restart | workspace_snapshot_reliability_test.dart, separate Dart process | Full Windows app restart, lock/login and installed/portable continuity |
@@ -72,7 +72,7 @@ The two Phase 1 bullets in aangan_full_prompt.md remain the scope. Evidence path
 
 ## Decisions and review
 
-Credit consumption uses immutable source-linked journals and existing encrypted journal storage. Applications currently target same-party invoices in the business currency. Refunds record actual base-currency Cash/Bank/UPI movements. The original return, GST and valuation postings remain authoritative.
+Credit consumption uses immutable source-linked journals and existing encrypted journal storage. Applications target same-party invoices using existing settlement logic and saved effective exchange rates. Credit consumption is measured in business currency. Refunds record actual base-currency Cash/Bank/UPI movements. The original return, GST and valuation postings remain authoritative.
 
 Conflicting sync packages involving credits require review because timestamp resolution could combine incompatible financial states. This conservative behavior still needs two-PC acceptance.
 
@@ -81,3 +81,7 @@ The work uses synthetic data and existing dependencies. The dependency lockfile,
 ## Resumption
 
 PHASE_1_PROGRESS.md and FEATURE_TRACKER.md record the current checkpoint. Keep the acceptance gaps open until verified in the appropriate Windows environment and devices. Phase 2 requires a separate scope decision.
+
+## Resumed acceptance follow-up
+
+The Phase 1.3 follow-up removes the foreign-invoice restriction by reusing the existing effective-rate settlement and FX journal logic. It preserves allocation details on the credit journal for dated revaluation and interest calculations. Older base-currency credit journals are read through their original invoice link and posted ledger entries. Local analysis is clean and all 132 tests passed. Windows CI is a merge gate for the follow-up PR.

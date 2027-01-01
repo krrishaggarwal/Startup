@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'accounting.dart';
+import 'foreign_exchange.dart';
 
 /// Bill-wise simple interest calculations for open receivables and payables.
 ///
@@ -631,8 +632,7 @@ Map<String, dynamic>? _invoiceInterestAccrual({
 }) {
   final events = <({DateTime date, double amount})>[];
   var representedPaid = 0.0;
-  for (final payment
-      in (data['payments'] as List? ?? const []).whereType<Map>()) {
+  for (final payment in invoiceSettlementRecords(data)) {
     if (payment['legacyImported'] == true ||
         !_belongsTo(payment, contact) ||
         (contact['type'] == 'Customer' && payment['type'] != 'Received') ||

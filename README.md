@@ -55,7 +55,7 @@ Run `flutter test test/payment_reliability_test.dart` to check both customer and
 
 ## Return credits
 
-Payments → Return credits lists unapplied credits from sales and purchase returns. Apply an amount to a same-party open invoice in the business currency, or record an actual Cash, Bank or UPI refund. Credit can remain unapplied. Each use keeps the return reference, journal and audit history. Refunds affect cash or bank, while applications reclassify the advance against the invoice balance. Foreign-currency invoice applications require a separate settlement workflow.
+Payments → Return credits lists unapplied credits from sales and purchase returns. Apply a business-currency credit amount to a same-party open invoice, or record an actual Cash, Bank or UPI refund. Foreign-currency invoices use saved effective exchange rates and existing FX settlement journals. Credit can remain unapplied. Each use keeps the return reference, journal and audit history. Refunds affect cash or bank, while applications reclassify the advance against the invoice balance. Missing effective exchange rates block the application before saving.
 
 Conflicting sync packages involving return credits require review before merging. Packages that overspend a return credit are rejected atomically.
 
