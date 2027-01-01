@@ -67,7 +67,7 @@ Conflicting sync packages involving return credits require review before merging
 
 Authentication screens permit one pending keyboard submission and safely handle a failed request after navigating away. Synthetic widget tests cover login, owner setup, portable unlock and missing-key recovery controls.
 
-Windows CI also probes startup of the compiled release and reports its accessible controls. This provides a basis for further application-level acceptance.
+Windows CI also launches the compiled release, checks that its expected window remains open, and closes the test process. Setup, lock, login and restart still require application-level acceptance.
 
 ## Persistence regression
 
