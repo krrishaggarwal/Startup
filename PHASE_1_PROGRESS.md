@@ -1,6 +1,6 @@
 # Phase 1 progress
 
-Current task is the Phase 1.5 authentication UI follow-up on codex/phase-1-auth-acceptance. PRs #12–#15 are merged. Resume from the latest entry below.
+Current task is compiled Windows application acceptance on codex/phase-1-windows-app-acceptance. PRs #12–#16 are merged. Resume from the latest entry below.
 
 ## Completed
 - Phase 1.1 merged through PR #3 at 16dd54f. Analysis clean, 106 tests passed, Windows release CI 52998270202 passed.
@@ -106,3 +106,25 @@ PR #15 merged at 19cfe18 after Windows run 53104787580 passed analysis, all 136 
 Widget regressions reproduced duplicate keyboard submissions and setState-after-dispose failures on login, owner setup and Portable unlock. Each UI now permits one pending submission and checks mounted before rendering a late failure. Seven widget cases cover pending submissions, retained failed input, late failures after navigation and missing-key portable recovery without deletion controls. Focused cases passed. Run the full suite and actual Windows CI before integrating.
 
 Authentication UI follow-up analysis is clean and all 143 tests passed. Create the focused PR and verify Windows CI before integration. The next acceptance task is investigating whether the existing Windows runner can exercise compiled-app startup, lock/login and restart using built-in Windows UI Automation. This may reduce the remaining full-application evidence gap while keeping physical-drive and human-review checks explicit.
+
+## Compiled Windows application acceptance
+PR #16 merged at 7c6ebdc after Windows run 53105788474 passed analysis, all 143 tests, Portable checks, release build and artifact upload. Fetched the development tip and verified ancestry.
+
+Added a Windows UI Automation startup probe using built-in Windows PowerShell assemblies. It launches only the freshly built application, checks its main window and reports its accessible controls through check annotations. It closes only the process it started. This is an initial capability probe for subsequent startup/lock/login/restart acceptance. No manual Windows or physical-drive result is implied. Linux has no PowerShell runtime, so Windows CI is required to verify the script and actual application behavior.
+
+Compiled Windows startup probe local analysis is clean and all 143 tests passed. PowerShell script execution and UI Automation require the Windows CI host. The initial probe must report the actual window and control tree before extending it to a full workflow. Keep all application-level acceptance unverified until its assertions pass.
+
+## Windows startup probe result
+PR #17 at 005502d passed Windows run 53106774155, including compiled release startup. The expected Aangan Business window opened and remained running. UI Automation exposed one FLUTTERVIEW pane and no form controls. The next probe requests the legacy accessibility pattern and waits for the semantic tree before concluding whether full UI driving is available. Setup, lock/login and restart acceptance remain unverified.
+
+## Windows accessibility probe recovery
+The e6daf91 run failed because Windows PowerShell does not provide the managed LegacyIAccessiblePattern type. The app and release build passed. Replaced that unsupported managed API with native oleacc AccessibleObjectFromWindow requests, retaining client references while waiting for semantics. This uses built-in Windows APIs and adds no dependencies. PR #17 remains unmerged until the current head passes.
+
+## Native accessibility result and next probe
+The bf3f765 run 53108093579 passed, including native accessibility requests and compiled startup. UI Automation still reported one FLUTTERVIEW pane. The next probe temporarily enables the hosted user's screen-reader flag, restores it afterward with verification, reports native child counts and captures the application window for diagnosis. It operates only in the ephemeral Windows CI host. This establishes whether controls are unavailable or the client interface needs another route. Full workflow acceptance remains open.
+
+## Rendered startup and active-client probe
+Run 53108972146 passed startup and restored the hosted screen-reader flag. A captured window image confirmed rendered app content, while UI Automation still exposed only FLUTTERVIEW and native clients each reported one child. The next safe alternative registers an active UI Automation focus listener, as assistive clients do, and makes the screenshot client DPI-aware. Native client, listener and screen-reader state are cleaned up after the owned test process. Full workflow acceptance remains open.
+
+## Compiled startup scope and next acceptance task
+Run 53109775591 passed analysis, 143 tests, Portable volume checks, release build, compiled startup and artifact upload. The active listener reported true, yet the Windows accessibility tree still exposed only FLUTTERVIEW with one native child. It did not provide setup, lock or login controls. PR #17 now uses a bounded startup assertion and process cleanup; it makes no claim about those workflows. The next CI run must verify this final head before merge. After integration, the first unfinished acceptance work is full application setup/lock/login/restart on Windows, plus physical installed/portable backup/restore and a beginner form/keyboard walkthrough. Explore a Flutter-native integration harness or a real interactive Windows host without adding dependencies or weakening production access controls. Keep Phase 1 Partial.
