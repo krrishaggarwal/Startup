@@ -19,6 +19,11 @@ class CollectionInvoiceRow {
   final int daysOverdue;
   final double? outstanding;
   final bool historyComplete;
+  String get priority => daysOverdue > 30
+      ? 'High'
+      : daysOverdue > 0
+      ? 'Medium'
+      : 'Low';
 }
 
 class CollectionPromise {
@@ -29,11 +34,12 @@ class CollectionPromise {
     required this.dueDate,
     required this.amount,
     required this.amountRemaining,
+    required this.unmetAtDue,
     required this.note,
   });
   final String id, invoiceId, customerId, note;
   final DateTime dueDate;
-  final double amount, amountRemaining;
+  final double amount, amountRemaining, unmetAtDue;
 }
 
 class CustomerCollectionReport {
@@ -132,7 +138,8 @@ CustomerCollectionReport customerCollectionReport(
         relevantReturns.every(
           (row) => DateTime.tryParse('${row['date'] ?? ''}') != null,
         ) &&
-        _n(invoice['fxUnrealizedAdjustment']) == 0;
+        _n(invoice['fxUnrealizedAdjustment']) == 0 &&
+        (invoice['fxAdjustmentHistory'] as List? ?? const []).isEmpty;
     if (!complete && !current) {
       warnings.add(
         'Invoice ${invoice['number'] ?? id} lacks complete dated settlement or FX history.',
@@ -202,6 +209,14 @@ CustomerCollectionReport customerCollectionReport(
     if (!customers.containsKey(contactId)) continue;
     final date = DateTime.tryParse('${payment['date'] ?? ''}');
     if (date == null || _day(date).isAfter(day)) continue;
+    if (!current &&
+        '${payment['currency'] ?? baseCurrencyCode(data)}'.toUpperCase() !=
+            baseCurrencyCode(data)) {
+      warnings.add(
+        'A historical foreign advance for ${customers[contactId]} cannot be reconstructed from current base carrying value.',
+      );
+      continue;
+    }
     final allocations = events
         .where(
           (e) =>
@@ -269,6 +284,22 @@ CustomerCollectionReport customerCollectionReport(
       continue;
     }
     final id = '${promise['invoiceId'] ?? ''}';
+    final invoice = (data['sales'] as List? ?? const [])
+        .whereType<Map>()
+        .where((row) => row['id'] == id)
+        .firstOrNull;
+    if (invoice == null) continue;
+    final invoiceEvents = events.where((e) => e.invoiceId == id).toList();
+    if (!_close(
+          _n(invoice['paid']),
+          invoiceEvents.fold<double>(0, (sum, e) => sum + e.amount),
+        ) ||
+        invoiceEvents.any((e) => e.date == null)) {
+      warnings.add(
+        'Promise ${promise['id']} cannot be evaluated without dated settlements.',
+      );
+      continue;
+    }
     final afterPromise = events
         .where(
           (e) =>
@@ -279,15 +310,42 @@ CustomerCollectionReport customerCollectionReport(
               !_day(e.date!).isAfter(_day(due)),
         )
         .fold<double>(0, (sum, e) => sum + e.amount);
-    final balance = rows
-        .where((r) => r.invoiceId == id)
-        .firstOrNull
-        ?.outstanding;
-    if (balance == null) continue;
-    final remaining = _money(
-      (_n(promise['amount']) - afterPromise).clamp(0, balance).toDouble(),
+    final balance =
+        rows.where((r) => r.invoiceId == id).firstOrNull?.outstanding ?? 0.0;
+    final pastDue = _day(due).isBefore(day);
+    final paidByDue = invoiceEvents
+        .where((e) => e.date != null && !_day(e.date!).isAfter(_day(due)))
+        .fold<double>(0, (sum, e) => sum + e.amount);
+    final returnsByDue = returns
+        .where(
+          (row) =>
+              row['originalId'] == id &&
+              DateTime.tryParse('${row['date'] ?? ''}') != null &&
+              !_day(DateTime.parse('${row['date']}')).isAfter(_day(due)),
+        )
+        .fold<double>(0, (sum, row) => sum + _n(row['amount']));
+    final openAtDue = _money(
+      (_n(invoice['amount']) - paidByDue - returnsByDue)
+          .clamp(0, double.infinity)
+          .toDouble(),
     );
-    if (remaining <= 0) continue;
+    final unmetAtDue = _money(
+      (_n(promise['amount']) - afterPromise).clamp(0, openAtDue).toDouble(),
+    );
+    final paidLate = invoiceEvents
+        .where(
+          (e) =>
+              e.date != null &&
+              _day(e.date!).isAfter(_day(due)) &&
+              !_day(e.date!).isAfter(day),
+        )
+        .fold<double>(0, (sum, e) => sum + e.amount);
+    final remaining = pastDue
+        ? _money((unmetAtDue - paidLate).clamp(0, balance).toDouble())
+        : _money(
+            (_n(promise['amount']) - afterPromise).clamp(0, balance).toDouble(),
+          );
+    if (pastDue ? unmetAtDue <= 0 : remaining <= 0) continue;
     final item = CollectionPromise(
       id: '${promise['id']}',
       invoiceId: id,
@@ -295,9 +353,24 @@ CustomerCollectionReport customerCollectionReport(
       dueDate: _day(due),
       amount: _n(promise['amount']),
       amountRemaining: remaining,
+      unmetAtDue: pastDue ? unmetAtDue : 0,
       note: '${promise['note'] ?? ''}',
     );
-    (_day(due).isBefore(day) ? missed : upcoming).add(item);
+    (pastDue ? missed : upcoming).add(item);
+  }
+  if (current) {
+    for (final contact
+        in (data['contacts'] as List? ?? const []).whereType<Map>().where(
+          (row) => row['type'] == 'Customer',
+        )) {
+      final id = '${contact['id'] ?? ''}';
+      final billNet = (customerTotals[id] ?? 0) - (advances[id] ?? 0);
+      if (!_close(_n(contact['balance']), billNet)) {
+        warnings.add(
+          'Customer ${contact['name'] ?? id} contact balance is not fully represented by saved invoice and unapplied-credit detail. Review opening, interest, FX or historical records.',
+        );
+      }
+    }
   }
   return CustomerCollectionReport(
     rows: rows,
