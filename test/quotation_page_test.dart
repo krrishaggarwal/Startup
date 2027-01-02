@@ -6,6 +6,47 @@ import 'package:startup_app/ui/quotation_page.dart';
 import 'transaction_reliability_test.dart' show openingBooks;
 
 void main() {
+  testWidgets('PDF actions require export permission and pass saved quote', (
+    tester,
+  ) async {
+    final quote = <String, dynamic>{
+      'id': 'q1',
+      'number': 'Q-0001',
+      'contact': 'Customer',
+      'status': 'Draft',
+      'validUntil': '2026-12-31',
+      'amount': 212.4,
+      'items': <dynamic>[],
+    };
+    var exports = 0;
+    Widget page(bool allowed) => MaterialApp(
+      home: Scaffold(
+        body: QuotationPage(
+          quotations: [quote],
+          canManage: false,
+          canExport: allowed,
+          onCreate: () {},
+          onEdit: (_) {},
+          onStatus: (_, _) {},
+          onExport: (selected) {
+            expect(selected['id'], 'q1');
+            exports++;
+          },
+          onPrint: (_) {},
+        ),
+      ),
+    );
+    await tester.pumpWidget(page(false));
+    expect(find.byTooltip('Quotation actions'), findsNothing);
+    await tester.pumpWidget(page(true));
+    await tester.tap(find.byTooltip('Quotation actions'));
+    await tester.pumpAndSettle();
+    expect(find.text('Export PDF'), findsOneWidget);
+    expect(find.text('Print PDF'), findsOneWidget);
+    await tester.tap(find.text('Export PDF'));
+    expect(exports, 1);
+  });
+
   testWidgets('quotation actions follow sales permission', (tester) async {
     await tester.pumpWidget(
       MaterialApp(

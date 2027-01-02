@@ -9,16 +9,22 @@ class QuotationPage extends StatefulWidget {
     super.key,
     required this.quotations,
     required this.canManage,
+    this.canExport = false,
     required this.onCreate,
     required this.onEdit,
     required this.onStatus,
+    this.onExport,
+    this.onPrint,
   });
 
   final List<Map<String, dynamic>> quotations;
   final bool canManage;
+  final bool canExport;
   final VoidCallback onCreate;
   final ValueChanged<Map<String, dynamic>> onEdit;
   final void Function(Map<String, dynamic>, String) onStatus;
+  final ValueChanged<Map<String, dynamic>>? onExport;
+  final ValueChanged<Map<String, dynamic>>? onPrint;
 
   @override
   State<QuotationPage> createState() => _QuotationPageState();
@@ -96,7 +102,9 @@ class _QuotationPageState extends State<QuotationPage> {
                 'Valid until ${quote['validUntil']} · ${quotationEffectiveStatus(quote, asOf: DateTime.now())} · ₹${(quote['amount'] as num).toStringAsFixed(2)}',
               ),
               onTap: () => _showDetails(context, quote),
-              trailing: widget.canManage ? _actions(quote) : null,
+              trailing: (widget.canManage || widget.canExport)
+                  ? _actions(quote)
+                  : null,
             ),
           ),
       ],
@@ -105,22 +113,32 @@ class _QuotationPageState extends State<QuotationPage> {
 
   Widget? _actions(Map<String, dynamic> quote) {
     final status = quotationEffectiveStatus(quote, asOf: DateTime.now());
-    final actions = switch (status) {
-      'Draft' => ['Edit', 'Sent', 'Lost'],
-      'Sent' => ['Accepted', 'Lost'],
-      _ => <String>[],
-    };
-    if (actions.isEmpty) return null;
+    final actions = !widget.canManage
+        ? <String>[]
+        : switch (status) {
+            'Draft' => ['Edit', 'Sent', 'Lost'],
+            'Sent' => ['Accepted', 'Lost'],
+            _ => <String>[],
+          };
+    if (actions.isEmpty && !widget.canExport) return null;
     return PopupMenuButton<String>(
       tooltip: 'Quotation actions',
       onSelected: (action) {
-        if (action == 'Edit') {
+        if (action == 'Export PDF') {
+          widget.onExport?.call(quote);
+        } else if (action == 'Print PDF') {
+          widget.onPrint?.call(quote);
+        } else if (action == 'Edit') {
           widget.onEdit(quote);
         } else {
           widget.onStatus(quote, action);
         }
       },
       itemBuilder: (_) => [
+        if (widget.canExport) ...[
+          const PopupMenuItem(value: 'Export PDF', child: Text('Export PDF')),
+          const PopupMenuItem(value: 'Print PDF', child: Text('Print PDF')),
+        ],
         for (final action in actions)
           PopupMenuItem(
             value: action,
