@@ -44,6 +44,7 @@ import 'core/invoice_pdf.dart';
 import 'core/quotation_pdf.dart';
 import 'core/quotation_share.dart';
 import 'core/quotation_conversion.dart';
+import 'core/proformas.dart';
 import 'core/cheque_printing.dart';
 import 'core/einvoice.dart';
 import 'core/ewaybill.dart';
@@ -65,6 +66,7 @@ import 'core/bank_reconciliation.dart';
 import 'core/orders.dart';
 import 'core/quotations.dart';
 import 'ui/quotation_page.dart';
+import 'ui/proforma_page.dart';
 import 'core/report_export.dart';
 import 'core/column_mapping.dart';
 import 'core/opening_balances.dart';
@@ -174,6 +176,7 @@ class _AppHomeState extends ConsumerState<AppHome> {
   LocalSyncServer? _syncServer;
   bool _syncBusy = false;
   bool _quotationBusy = false;
+  bool _proformaBusy = false;
   final LoginAttemptLimiter _loginAttempts = LoginAttemptLimiter();
 
   String _loginWaitMessage(Duration wait) {
@@ -237,6 +240,7 @@ class _AppHomeState extends ConsumerState<AppHome> {
     ('Settings', Icons.tune_outlined),
     ('Orders', Icons.assignment_outlined),
     ('Quotations', Icons.request_quote_outlined),
+    ('Proforma invoices', Icons.description_outlined),
   ];
 
   @override
@@ -358,6 +362,7 @@ class _AppHomeState extends ConsumerState<AppHome> {
       'purchases',
       'orders',
       'quotations',
+      'proformas',
       'expenses',
       'payments',
       'interestCharges',
@@ -436,6 +441,7 @@ class _AppHomeState extends ConsumerState<AppHome> {
     8 => 'settings',
     9 => 'orders',
     10 => 'sales',
+    11 => 'sales',
     _ => 'dashboard',
   };
 
@@ -3741,6 +3747,7 @@ class _AppHomeState extends ConsumerState<AppHome> {
           ...data['purchases'],
           ...(data['orders'] as List? ?? const []),
           ...(data['quotations'] as List? ?? const []),
+          ...(data['proformas'] as List? ?? const []),
         ].any((record) => record['businessGstin'] == registration['gstin']);
         if (used) {
           _notice(
@@ -4934,6 +4941,7 @@ class _AppHomeState extends ConsumerState<AppHome> {
       'purchases': <dynamic>[],
       'orders': <dynamic>[],
       'quotations': <dynamic>[],
+      'proformas': <dynamic>[],
       'expenses': <dynamic>[],
       'payments': <dynamic>[],
       'interestCharges': <dynamic>[],
@@ -5646,6 +5654,17 @@ class _AppHomeState extends ConsumerState<AppHome> {
         onShareWhatsApp: _shareQuotationWhatsApp,
         onConvert: _convertQuotationToOrder,
       ),
+      11 => ProformaPage(
+        proformas: (workspaceSnapshot['proformas'] as List? ?? const [])
+            .whereType<Map>()
+            .map((row) => Map<String, dynamic>.from(row))
+            .toList(),
+        canManage: _can('sales'),
+        canExport: _can('export'),
+        onCreate: () => _editProforma(),
+        onEdit: _editProforma,
+        onExport: _exportProformaPdf,
+      ),
       _ => SettingsPage(
         data: workspaceSnapshot,
         storageMode: workspace?.salt != null ? 'Portable' : 'Installed',
@@ -5743,6 +5762,40 @@ class _AppHomeState extends ConsumerState<AppHome> {
       _notice('Could not save the quotation. Existing records were kept. $caught');
     } finally {
       _quotationBusy = false;
+    }
+  }
+
+  Future<void> _editProforma([Map<String, dynamic>? existing]) async {
+    if (!ready || workspace == null || !_can('sales')) {
+      _notice('Your account cannot manage proforma invoices.');
+      return;
+    }
+    final input = await showDialog<QuotationInput>(
+      context: context,
+      builder: (_) => QuotationEditor(
+        data: _draft(),
+        actor: '${currentUser['username'] ?? 'Owner'}',
+        initial: existing,
+        documentLabel: 'proforma invoice',
+      ),
+    );
+    if (input == null || !mounted || !ready || workspace == null ||
+        !_can('sales') || _proformaBusy) {
+      return;
+    }
+    _proformaBusy = true;
+    try {
+      final updated = existing == null
+          ? createProforma(data, input, id: _id()).data
+          : reviseProforma(data, id: '${existing['id']}', input: input);
+      await _persistTransactionSnapshot(updated);
+      _notice(existing == null ? 'Proforma draft saved.' : 'Proforma draft updated.');
+    } on FormatException catch (caught) {
+      _notice(caught.message);
+    } catch (caught) {
+      _notice('Could not save the proforma. Existing records were kept. $caught');
+    } finally {
+      _proformaBusy = false;
     }
   }
 
@@ -9271,6 +9324,7 @@ class _AppHomeState extends ConsumerState<AppHome> {
           ...(data['interestCharges'] as List? ?? const []),
           ...(data['orders'] as List? ?? const []),
           ...(data['quotations'] as List? ?? const []),
+          ...(data['proformas'] as List? ?? const []),
         ].any((r) => r['contactId'] == contact['id']) ||
         (contact['balance'] as num? ?? 0) != 0;
     if (inUse) {
@@ -10871,6 +10925,37 @@ class _AppHomeState extends ConsumerState<AppHome> {
   Future<void> _exportQuotationPdf(Map<String, dynamic> quote) async {
     final saved = await _saveQuotationPdf(quote);
     if (saved != null) _notice('Quotation PDF saved to ${saved.$1}');
+  }
+
+  Future<void> _exportProformaPdf(Map<String, dynamic> document) async {
+    if (!ready || workspace == null || !_can('sales') || !_can('export')) {
+      _notice('Your account cannot export proforma invoices.');
+      return;
+    }
+    try {
+      final location = await getSaveLocation(
+        suggestedName: '${document['number'] ?? 'proforma'}.pdf',
+        acceptedTypeGroups: const [XTypeGroup(label: 'PDF document', extensions: ['pdf'])],
+      );
+      if (location == null || !ready || workspace == null || !_can('sales') || !_can('export')) return;
+      if (!await _allowPortableOutput(location.path)) return;
+      if (!ready || workspace == null || !_can('sales') || !_can('export')) return;
+      final matches = (data['proformas'] as List? ?? const [])
+          .whereType<Map>()
+          .where((row) => row['id'] == document['id'])
+          .toList();
+      if (matches.length != 1) throw const FormatException('Proforma is no longer available.');
+      final bytes = await const QuotationPdf().build(
+        business: Map<String, dynamic>.from(data['business'] as Map),
+        quotation: Map<String, dynamic>.from(matches.single),
+        proforma: true,
+      );
+      if (!ready || workspace == null || !_can('sales') || !_can('export')) return;
+      await File(location.path).writeAsBytes(bytes, flush: true);
+      _notice('Proforma PDF saved to ${location.path}');
+    } catch (error) {
+      _notice('Could not export the proforma PDF. $error');
+    }
   }
 
   Future<void> _shareQuotationWhatsApp(Map<String, dynamic> quote) async {
