@@ -17,6 +17,7 @@ import 'package:image/image.dart' as img;
 import 'core/business_store.dart';
 import 'ui/workspace_actions.dart';
 import 'ui/fields_dialog.dart';
+import 'ui/collections_page.dart';
 import 'core/workspace_search.dart';
 import 'ui/workspace_search_delegate.dart';
 import 'core/app_providers.dart';
@@ -26,6 +27,7 @@ import 'core/accounting_period.dart';
 import 'core/audit_changes.dart';
 import 'core/access.dart';
 import 'core/contact_history.dart';
+import 'core/collections.dart';
 import 'core/crm.dart';
 import 'core/contact_balances.dart';
 import 'core/credit_limits.dart';
@@ -182,6 +184,7 @@ class _AppHomeState extends ConsumerState<AppHome> {
   bool _proformaBusy = false;
   bool _pricingBusy = false;
   bool _crmBusy = false;
+  bool _collectionBusy = false;
   final LoginAttemptLimiter _loginAttempts = LoginAttemptLimiter();
 
   String _loginWaitMessage(Duration wait) {
@@ -247,6 +250,7 @@ class _AppHomeState extends ConsumerState<AppHome> {
     ('Quotations', Icons.request_quote_outlined),
     ('Proforma invoices', Icons.description_outlined),
     ('Pricing', Icons.sell_outlined),
+    ('Collections', Icons.account_balance_wallet_outlined),
   ];
 
   @override
@@ -372,6 +376,7 @@ class _AppHomeState extends ConsumerState<AppHome> {
       'priceLists',
       'customerPrices',
       'customerPriceListAssignments',
+      'collectionPromises',
       'expenses',
       'payments',
       'interestCharges',
@@ -452,6 +457,7 @@ class _AppHomeState extends ConsumerState<AppHome> {
     10 => 'sales',
     11 => 'sales',
     12 => 'settings',
+    13 => 'reports',
     _ => 'dashboard',
   };
 
@@ -4955,6 +4961,7 @@ class _AppHomeState extends ConsumerState<AppHome> {
       'priceLists': <dynamic>[],
       'customerPrices': <dynamic>[],
       'customerPriceListAssignments': <dynamic>[],
+      'collectionPromises': <dynamic>[],
       'expenses': <dynamic>[],
       'payments': <dynamic>[],
       'interestCharges': <dynamic>[],
@@ -5688,6 +5695,11 @@ class _AppHomeState extends ConsumerState<AppHome> {
         onAssignList: _assignCustomerPriceList,
         onSaveCustomerPrice: _saveCustomerPrice,
       ),
+      13 => CollectionsPage(
+        data: workspaceSnapshot,
+        canRecordPromise: _can('reports') && _can('payments'),
+        onRecordPromise: _recordCollectionPromise,
+      ),
       _ => SettingsPage(
         data: workspaceSnapshot,
         storageMode: workspace?.salt != null ? 'Portable' : 'Installed',
@@ -5886,6 +5898,37 @@ class _AppHomeState extends ConsumerState<AppHome> {
       _notice('Could not save the customer price. $caught');
     } finally {
       _pricingBusy = false;
+    }
+  }
+
+  Future<void> _recordCollectionPromise(CollectionInvoiceRow row) async {
+    if (!_can('reports') || !_can('payments') || _collectionBusy) return;
+    final tomorrow = DateTime.now().add(const Duration(days: 1));
+    final defaultDate = '${tomorrow.year}-${tomorrow.month.toString().padLeft(2, '0')}-${tomorrow.day.toString().padLeft(2, '0')}';
+    final values = await _fieldsDialog('Record payment promise', [
+      ('amount', 'Promised amount (₹)'),
+      ('dueDate', 'Promised date (YYYY-MM-DD)'),
+      ('note', 'Note'),
+    ], initial: {
+      'amount': '${row.outstanding ?? 0}',
+      'dueDate': defaultDate,
+    });
+    if (values == null || !ready || workspace == null || _collectionBusy) return;
+    _collectionBusy = true;
+    try {
+      final updated = recordPaymentPromise(data,
+        id: _id(), invoiceId: row.invoiceId,
+        amount: double.tryParse(values['amount'] ?? '') ?? double.nan,
+        dueDate: values['dueDate'] ?? '', note: values['note'] ?? '',
+        actor: '${currentUser['username'] ?? 'Owner'}', at: DateTime.now());
+      await _persistTransactionSnapshot(updated);
+      _notice('Payment promise recorded. No payment was posted.');
+    } on FormatException catch (error) {
+      _notice(error.message);
+    } catch (error) {
+      _notice('Could not save the promise. Existing records were kept. $error');
+    } finally {
+      _collectionBusy = false;
     }
   }
 
