@@ -42,6 +42,7 @@ import 'core/whatsapp_queue.dart';
 import 'core/ai_analytics.dart';
 import 'core/invoice_pdf.dart';
 import 'core/quotation_pdf.dart';
+import 'core/quotation_share.dart';
 import 'core/cheque_printing.dart';
 import 'core/einvoice.dart';
 import 'core/ewaybill.dart';
@@ -5641,6 +5642,7 @@ class _AppHomeState extends ConsumerState<AppHome> {
         onStatus: _setQuotationStatus,
         onExport: _exportQuotationPdf,
         onPrint: _printQuotationPdf,
+        onShareWhatsApp: _shareQuotationWhatsApp,
       ),
       _ => SettingsPage(
         data: workspaceSnapshot,
@@ -10818,22 +10820,53 @@ class _AppHomeState extends ConsumerState<AppHome> {
         quotation: quote,
       );
 
-  Future<void> _exportQuotationPdf(Map<String, dynamic> quote) async {
+  Future<(String, Map<String, dynamic>)?> _saveQuotationPdf(Map<String, dynamic> quote) async {
     final current = _currentQuotation(quote);
-    if (current == null) return;
+    if (current == null) return null;
     try {
       final location = await getSaveLocation(
         suggestedName: '${current['number'] ?? 'quotation'}.pdf',
         acceptedTypeGroups: const [XTypeGroup(label: 'PDF document', extensions: ['pdf'])],
       );
-      if (location == null || !_can('export')) return;
-      if (!await _allowPortableOutput(location.path)) return;
+      if (location == null || !_can('export')) return null;
+      if (!await _allowPortableOutput(location.path)) return null;
       final latest = _currentQuotation(current);
-      if (latest == null) return;
+      if (latest == null) return null;
       await File(location.path).writeAsBytes(await _quotationPdfBytes(latest), flush: true);
-      _notice('Quotation PDF saved to ${location.path}');
+      return (location.path, latest);
     } catch (error) {
       _notice('Could not export the quotation PDF. $error');
+      return null;
+    }
+  }
+
+  Future<void> _exportQuotationPdf(Map<String, dynamic> quote) async {
+    final saved = await _saveQuotationPdf(quote);
+    if (saved != null) _notice('Quotation PDF saved to ${saved.$1}');
+  }
+
+  Future<void> _shareQuotationWhatsApp(Map<String, dynamic> quote) async {
+    final current = _currentQuotation(quote);
+    if (current == null) return;
+    try {
+      quotationWhatsAppLink(current);
+    } catch (error) {
+      _notice('Could not prepare the WhatsApp message. $error');
+      return;
+    }
+    final saved = await _saveQuotationPdf(current);
+    if (saved == null) return;
+    final path = saved.$1;
+    final link = quotationWhatsAppLink(saved.$2);
+    if (!Platform.isWindows) {
+      _notice('PDF saved to $path. Open WhatsApp manually, choose the recipient, attach this PDF, and press Send. Delivery is not verified.');
+      return;
+    }
+    try {
+      await Process.start('explorer.exe', [link.toString()], mode: ProcessStartMode.detached);
+      _notice('PDF saved to $path. WhatsApp opening was requested. Choose the recipient, attach the PDF, and press Send. Delivery is not verified.');
+    } catch (error) {
+      _notice('PDF saved to $path, but WhatsApp could not open. Open WhatsApp manually, attach the PDF, and press Send. $error');
     }
   }
 

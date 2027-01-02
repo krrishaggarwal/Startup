@@ -15,6 +15,7 @@ class QuotationPage extends StatefulWidget {
     required this.onStatus,
     this.onExport,
     this.onPrint,
+    this.onShareWhatsApp,
   });
 
   final List<Map<String, dynamic>> quotations;
@@ -25,6 +26,7 @@ class QuotationPage extends StatefulWidget {
   final void Function(Map<String, dynamic>, String) onStatus;
   final ValueChanged<Map<String, dynamic>>? onExport;
   final ValueChanged<Map<String, dynamic>>? onPrint;
+  final ValueChanged<Map<String, dynamic>>? onShareWhatsApp;
 
   @override
   State<QuotationPage> createState() => _QuotationPageState();
@@ -76,6 +78,11 @@ class _QuotationPageState extends State<QuotationPage> {
           'Quotations are stored on this device. Paired-device sync does not include them yet.',
           style: TextStyle(color: Colors.brown),
         ),
+        if (widget.canExport && widget.onShareWhatsApp != null)
+          const Text(
+            'WhatsApp sharing saves a PDF and opens a prepared message. Choose the recipient, attach the PDF, and press Send yourself. Delivery is not verified.',
+            style: TextStyle(color: Colors.brown),
+          ),
         const SizedBox(height: 16),
         TextField(
           decoration: const InputDecoration(
@@ -128,6 +135,8 @@ class _QuotationPageState extends State<QuotationPage> {
           widget.onExport?.call(quote);
         } else if (action == 'Print PDF') {
           widget.onPrint?.call(quote);
+        } else if (action == 'Share via WhatsApp') {
+          widget.onShareWhatsApp?.call(quote);
         } else if (action == 'Edit') {
           widget.onEdit(quote);
         } else {
@@ -138,6 +147,11 @@ class _QuotationPageState extends State<QuotationPage> {
         if (widget.canExport) ...[
           const PopupMenuItem(value: 'Export PDF', child: Text('Export PDF')),
           const PopupMenuItem(value: 'Print PDF', child: Text('Print PDF')),
+          if (widget.onShareWhatsApp != null)
+            const PopupMenuItem(
+              value: 'Share via WhatsApp',
+              child: Text('Share via WhatsApp'),
+            ),
         ],
         for (final action in actions)
           PopupMenuItem(
