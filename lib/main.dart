@@ -59,6 +59,8 @@ import 'core/accounting.dart';
 import 'core/budgets.dart';
 import 'core/bank_reconciliation.dart';
 import 'core/orders.dart';
+import 'core/quotations.dart';
+import 'ui/quotation_page.dart';
 import 'core/report_export.dart';
 import 'core/column_mapping.dart';
 import 'core/opening_balances.dart';
@@ -167,6 +169,7 @@ class _AppHomeState extends ConsumerState<AppHome> {
   bool _whatsAppSchedulerAuthorized = false;
   LocalSyncServer? _syncServer;
   bool _syncBusy = false;
+  bool _quotationBusy = false;
   final LoginAttemptLimiter _loginAttempts = LoginAttemptLimiter();
 
   String _loginWaitMessage(Duration wait) {
@@ -229,6 +232,7 @@ class _AppHomeState extends ConsumerState<AppHome> {
     ('Reports', Icons.insights_outlined),
     ('Settings', Icons.tune_outlined),
     ('Orders', Icons.assignment_outlined),
+    ('Quotations', Icons.request_quote_outlined),
   ];
 
   @override
@@ -349,6 +353,7 @@ class _AppHomeState extends ConsumerState<AppHome> {
       'sales',
       'purchases',
       'orders',
+      'quotations',
       'expenses',
       'payments',
       'interestCharges',
@@ -426,6 +431,7 @@ class _AppHomeState extends ConsumerState<AppHome> {
     7 => 'reports',
     8 => 'settings',
     9 => 'orders',
+    10 => 'sales',
     _ => 'dashboard',
   };
 
@@ -3730,10 +3736,11 @@ class _AppHomeState extends ConsumerState<AppHome> {
           ...data['sales'],
           ...data['purchases'],
           ...(data['orders'] as List? ?? const []),
+          ...(data['quotations'] as List? ?? const []),
         ].any((record) => record['businessGstin'] == registration['gstin']);
         if (used) {
           _notice(
-            'This GSTIN is used by saved invoices, so it cannot be removed.',
+            'This GSTIN is used by saved documents, so it cannot be removed.',
           );
           continue;
         }
@@ -4922,6 +4929,7 @@ class _AppHomeState extends ConsumerState<AppHome> {
       'sales': <dynamic>[],
       'purchases': <dynamic>[],
       'orders': <dynamic>[],
+      'quotations': <dynamic>[],
       'expenses': <dynamic>[],
       'payments': <dynamic>[],
       'interestCharges': <dynamic>[],
@@ -5304,6 +5312,7 @@ class _AppHomeState extends ConsumerState<AppHome> {
       7,
       8,
       9,
+      10,
     ].where((i) => _can(_pagePermission(i))).toList();
     if (extra.isEmpty) {
       _notice('No other pages are assigned to this role.');
@@ -5618,6 +5627,16 @@ class _AppHomeState extends ConsumerState<AppHome> {
         onCancel: _cancelBusinessOrder,
         onOpen: _showBusinessOrder,
       ),
+      10 => QuotationPage(
+        quotations: (workspaceSnapshot['quotations'] as List? ?? const [])
+            .whereType<Map>()
+            .map((quote) => Map<String, dynamic>.from(quote))
+            .toList(),
+        canManage: _can('sales'),
+        onCreate: () => _editQuotation(),
+        onEdit: (quote) => _editQuotation(quote),
+        onStatus: _setQuotationStatus,
+      ),
       _ => SettingsPage(
         data: workspaceSnapshot,
         storageMode: workspace?.salt != null ? 'Portable' : 'Installed',
@@ -5666,9 +5685,80 @@ class _AppHomeState extends ConsumerState<AppHome> {
 
   Future<void> _quickAdd(String type) async {
     if (type == 'sale') return _recordDocument('Sales');
+    if (type == 'quotation') return _editQuotation();
     if (type == 'product') return _addProduct();
     if (type == 'contact') return _addContact();
     return _recordDocument('Purchases');
+  }
+
+  Future<void> _editQuotation([Map<String, dynamic>? existing]) async {
+    if (!ready || workspace == null || !_can('sales')) {
+      _notice('Your account cannot manage quotations.');
+      return;
+    }
+    final customers = (data['contacts'] as List? ?? const [])
+        .whereType<Map>()
+        .where((row) => row['type'] == 'Customer');
+    final products = (data['products'] as List? ?? const []).whereType<Map>();
+    if (customers.isEmpty || products.isEmpty) {
+      _notice('Add a customer and product before creating a quotation.');
+      return;
+    }
+    final input = await showDialog<QuotationInput>(
+      context: context,
+      builder: (_) => QuotationEditor(
+        data: _draft(),
+        actor: '${currentUser['username'] ?? 'Owner'}',
+        initial: existing,
+      ),
+    );
+    if (input == null ||
+        !mounted ||
+        !ready ||
+        workspace == null ||
+        !_can('sales') ||
+        _quotationBusy) {
+      return;
+    }
+    _quotationBusy = true;
+    try {
+      final updated = existing == null
+          ? createQuotation(data, input, id: _id()).data
+          : reviseQuotation(data, id: '${existing['id']}', input: input);
+      await _persistTransactionSnapshot(updated);
+      _notice(existing == null ? 'Quotation saved as a draft.' : 'Quotation draft updated.');
+    } on FormatException catch (caught) {
+      _notice(caught.message);
+    } catch (caught) {
+      _notice('Could not save the quotation. Existing records were kept. $caught');
+    } finally {
+      _quotationBusy = false;
+    }
+  }
+
+  Future<void> _setQuotationStatus(
+    Map<String, dynamic> quote,
+    String status,
+  ) async {
+    if (!ready || workspace == null || !_can('sales') || _quotationBusy) return;
+    _quotationBusy = true;
+    try {
+      final updated = changeQuotationStatus(
+        data,
+        id: '${quote['id']}',
+        status: status,
+        at: DateTime.now(),
+        actor: '${currentUser['username'] ?? 'Owner'}',
+      );
+      await _persistTransactionSnapshot(updated);
+      _notice('Quotation marked ${status.toLowerCase()}.');
+    } on FormatException catch (caught) {
+      _notice(caught.message);
+    } catch (caught) {
+      _notice('Could not update the quotation. Existing records were kept. $caught');
+    } finally {
+      _quotationBusy = false;
+    }
   }
 
   Future<void> _createBusinessOrder(String kind) async {
@@ -7063,7 +7153,10 @@ class _AppHomeState extends ConsumerState<AppHome> {
       deviceId: deviceId,
       changedAt: DateTime.now(),
     );
-    await workspace!.save(snapshot);
+    final target = workspace;
+    if (target == null) throw StateError('The workspace is locked.');
+    await target.save(snapshot);
+    if (!mounted || workspace != target || !ready) return;
     data = snapshot;
     if (mounted) setState(() {});
   }
@@ -8863,7 +8956,7 @@ class _AppHomeState extends ConsumerState<AppHome> {
               ),
         )) {
       _notice(
-        'This product appears in sales, purchases, returns, stock history, or an open order, so it cannot be deleted.',
+        'This product appears in a saved document, quotation, or stock history, so it cannot be deleted.',
       );
       return;
     }
@@ -9093,6 +9186,7 @@ class _AppHomeState extends ConsumerState<AppHome> {
           ...data['payments'],
           ...(data['interestCharges'] as List? ?? const []),
           ...(data['orders'] as List? ?? const []),
+          ...(data['quotations'] as List? ?? const []),
         ].any((r) => r['contactId'] == contact['id']) ||
         (contact['balance'] as num? ?? 0) != 0;
     if (inUse) {

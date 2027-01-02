@@ -12,6 +12,7 @@ class WorkspaceActions extends StatelessWidget {
 
   static const _actions = [
     ('sale', 'New sale', 'sales'),
+    ('quotation', 'New quotation', 'sales'),
     ('purchase', 'New purchase', 'purchases'),
     ('payment', 'Record payment', 'payments'),
     ('expense', 'Record expense', 'expenses'),

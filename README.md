@@ -93,7 +93,11 @@ Use the header search button or Ctrl+K to find products by name/SKU/barcode, peo
 
 ## Phase 1 verification report
 
-[PHASE_1_REPORT.md](PHASE_1_REPORT.md) consolidates task PRs, Windows builds, combined accounting figures, the original requirement cross-check and deferred acceptance gates. [PHASE_1_PROGRESS.md](PHASE_1_PROGRESS.md) records decisions and resumption details. Phase 1 delivery is closed on the user's general Windows acceptance, with individual Partial rows retained in the tracker. Physical-drive/cross-PC recovery, documented workflow-specific acceptance, newcomer review and closed-period policy remain deferred or unverified. Phase 2 requires separate plan approval.
+[PHASE_1_REPORT.md](PHASE_1_REPORT.md) consolidates task PRs, Windows builds, combined accounting figures, the original requirement cross-check and deferred acceptance gates. [PHASE_1_PROGRESS.md](PHASE_1_PROGRESS.md) records decisions and resumption details. Phase 1 delivery is closed on the user's general Windows acceptance, with individual Partial rows retained in the tracker. Physical-drive/cross-PC recovery, documented workflow-specific acceptance, newcomer review and closed-period policy remain deferred or unverified. Phase 2.1–2.3 are approved for this session; later tasks require separate approval.
+
+## Phase 2.1 quotation draft
+
+Sales-permitted users can create and revise draft quotations from Quotations, select customers and products, enter quantities, prices and line discounts, choose GST registration and validity, and mark offers sent, accepted or lost. Expired offers are shown as expired and cannot be advanced. The offer uses the existing GST preview and saves an encrypted snapshot with audit history; it does not change stock, dues or accounts. For 2 units at ₹100 less ₹20 discount with 18% in-state GST, the expected total is ₹212.40, including ₹16.20 each of CGST and SGST. Quotations currently stay on the creating device; paired-device sync does not include them. PDF and WhatsApp handoff are separate approved tasks 2.2 and 2.3.
 
 ## Current workflows
 

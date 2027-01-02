@@ -20,6 +20,7 @@ void main() {
       await tester.tap(find.byTooltip('Create or record'));
       await tester.pumpAndSettle();
       expect(find.text('New sale'), findsOneWidget);
+      expect(find.text('New quotation'), findsOneWidget);
       expect(find.text('Record payment'), findsOneWidget);
       expect(find.text('New purchase'), findsNothing);
       expect(find.text('Record expense'), findsNothing);
