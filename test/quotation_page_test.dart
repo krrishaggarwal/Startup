@@ -19,6 +19,7 @@ void main() {
       'items': <dynamic>[],
     };
     var exports = 0;
+    var shares = 0;
     Widget page(bool allowed) => MaterialApp(
       home: Scaffold(
         body: QuotationPage(
@@ -33,6 +34,10 @@ void main() {
             exports++;
           },
           onPrint: (_) {},
+          onShareWhatsApp: (selected) {
+            expect(selected['id'], 'q1');
+            shares++;
+          },
         ),
       ),
     );
@@ -43,8 +48,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Export PDF'), findsOneWidget);
     expect(find.text('Print PDF'), findsOneWidget);
+    expect(find.text('Share via WhatsApp'), findsOneWidget);
     await tester.tap(find.text('Export PDF'));
     expect(exports, 1);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Quotation actions'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Share via WhatsApp'));
+    expect(shares, 1);
   });
 
   testWidgets('quotation actions follow sales permission', (tester) async {
