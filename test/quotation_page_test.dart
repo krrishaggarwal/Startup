@@ -6,6 +6,44 @@ import 'package:startup_app/ui/quotation_page.dart';
 import 'transaction_reliability_test.dart' show openingBooks;
 
 void main() {
+  testWidgets(
+    'accepted quotation conversion requires sales permission and disappears after linking',
+    (tester) async {
+      final quote = <String, dynamic>{
+        'id': 'q1',
+        'number': 'Q-0001',
+        'contact': 'Customer',
+        'status': 'Accepted',
+        'validUntil': '2026-12-31',
+        'amount': 212.4,
+        'items': <dynamic>[],
+      };
+      var conversions = 0;
+      Widget page(bool canManage) => MaterialApp(
+        home: Scaffold(
+          body: QuotationPage(
+            quotations: [quote],
+            canManage: canManage,
+            onCreate: () {},
+            onEdit: (_) {},
+            onStatus: (_, _) {},
+            onConvert: (_) => conversions++,
+          ),
+        ),
+      );
+      await tester.pumpWidget(page(false));
+      expect(find.byTooltip('Quotation actions'), findsNothing);
+      await tester.pumpWidget(page(true));
+      await tester.tap(find.byTooltip('Quotation actions'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Convert to sales order'));
+      expect(conversions, 1);
+      quote['convertedOrderId'] = 'order-1';
+      await tester.pumpWidget(page(true));
+      expect(find.byTooltip('Quotation actions'), findsNothing);
+    },
+  );
+
   testWidgets('PDF actions require export permission and pass saved quote', (
     tester,
   ) async {
