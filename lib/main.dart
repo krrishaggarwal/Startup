@@ -45,6 +45,7 @@ import 'core/quotation_pdf.dart';
 import 'core/quotation_share.dart';
 import 'core/quotation_conversion.dart';
 import 'core/proformas.dart';
+import 'core/pricing.dart';
 import 'core/cheque_printing.dart';
 import 'core/einvoice.dart';
 import 'core/ewaybill.dart';
@@ -67,6 +68,7 @@ import 'core/orders.dart';
 import 'core/quotations.dart';
 import 'ui/quotation_page.dart';
 import 'ui/proforma_page.dart';
+import 'ui/pricing_page.dart';
 import 'core/report_export.dart';
 import 'core/column_mapping.dart';
 import 'core/opening_balances.dart';
@@ -177,6 +179,7 @@ class _AppHomeState extends ConsumerState<AppHome> {
   bool _syncBusy = false;
   bool _quotationBusy = false;
   bool _proformaBusy = false;
+  bool _pricingBusy = false;
   final LoginAttemptLimiter _loginAttempts = LoginAttemptLimiter();
 
   String _loginWaitMessage(Duration wait) {
@@ -241,6 +244,7 @@ class _AppHomeState extends ConsumerState<AppHome> {
     ('Orders', Icons.assignment_outlined),
     ('Quotations', Icons.request_quote_outlined),
     ('Proforma invoices', Icons.description_outlined),
+    ('Pricing', Icons.sell_outlined),
   ];
 
   @override
@@ -363,6 +367,9 @@ class _AppHomeState extends ConsumerState<AppHome> {
       'orders',
       'quotations',
       'proformas',
+      'priceLists',
+      'customerPrices',
+      'customerPriceListAssignments',
       'expenses',
       'payments',
       'interestCharges',
@@ -442,6 +449,7 @@ class _AppHomeState extends ConsumerState<AppHome> {
     9 => 'orders',
     10 => 'sales',
     11 => 'sales',
+    12 => 'settings',
     _ => 'dashboard',
   };
 
@@ -4942,6 +4950,9 @@ class _AppHomeState extends ConsumerState<AppHome> {
       'orders': <dynamic>[],
       'quotations': <dynamic>[],
       'proformas': <dynamic>[],
+      'priceLists': <dynamic>[],
+      'customerPrices': <dynamic>[],
+      'customerPriceListAssignments': <dynamic>[],
       'expenses': <dynamic>[],
       'payments': <dynamic>[],
       'interestCharges': <dynamic>[],
@@ -5665,6 +5676,14 @@ class _AppHomeState extends ConsumerState<AppHome> {
         onEdit: _editProforma,
         onExport: _exportProformaPdf,
       ),
+      12 => PricingPage(
+        data: workspaceSnapshot,
+        currency: baseCurrencyCode(workspaceSnapshot),
+        canManage: _can('settings'),
+        onSaveList: _savePriceList,
+        onAssignList: _assignCustomerPriceList,
+        onSaveCustomerPrice: _saveCustomerPrice,
+      ),
       _ => SettingsPage(
         data: workspaceSnapshot,
         storageMode: workspace?.salt != null ? 'Portable' : 'Installed',
@@ -5799,6 +5818,73 @@ class _AppHomeState extends ConsumerState<AppHome> {
     }
   }
 
+  Future<void> _savePriceList(String? existingId, String name, String from,
+      String? until, String productId, double price) async {
+    if (!ready || workspace == null || !_can('settings') || _pricingBusy) return;
+    _pricingBusy = true;
+    try {
+      final existing = (data['priceLists'] as List? ?? const [])
+          .whereType<Map>()
+          .where((row) => row['id'] == existingId)
+          .firstOrNull;
+      final prices = <String, num>{
+        for (final entry in (existing?['prices'] as Map? ?? const {}).entries)
+          if (entry.value is num) '${entry.key}': entry.value as num,
+        productId: price,
+      };
+      final updated = upsertPriceList(data,
+        id: existingId ?? _id(), name: name, validFrom: from,
+        validUntil: until, prices: prices,
+        actor: '${currentUser['username'] ?? 'Owner'}', at: DateTime.now());
+      await _persistTransactionSnapshot(updated);
+      _notice('Price list saved.');
+    } on FormatException catch (caught) {
+      _notice(caught.message);
+    } catch (caught) {
+      _notice('Could not save the price list. $caught');
+    } finally {
+      _pricingBusy = false;
+    }
+  }
+
+  Future<void> _assignCustomerPriceList(String customerId, String? listId) async {
+    if (!ready || workspace == null || !_can('settings') || _pricingBusy) return;
+    _pricingBusy = true;
+    try {
+      final updated = assignCustomerPriceList(data, customerId: customerId,
+        listId: listId, actor: '${currentUser['username'] ?? 'Owner'}',
+        at: DateTime.now());
+      await _persistTransactionSnapshot(updated);
+      _notice('Customer price list assignment saved.');
+    } on FormatException catch (caught) {
+      _notice(caught.message);
+    } catch (caught) {
+      _notice('Could not assign the price list. $caught');
+    } finally {
+      _pricingBusy = false;
+    }
+  }
+
+  Future<void> _saveCustomerPrice(String? existingId, String customerId,
+      String productId, double price, String from, String? until) async {
+    if (!ready || workspace == null || !_can('settings') || _pricingBusy) return;
+    _pricingBusy = true;
+    try {
+      final updated = upsertCustomerPrice(data, id: existingId ?? _id(),
+        customerId: customerId, productId: productId, price: price,
+        validFrom: from, validUntil: until,
+        actor: '${currentUser['username'] ?? 'Owner'}', at: DateTime.now());
+      await _persistTransactionSnapshot(updated);
+      _notice('Customer price saved.');
+    } on FormatException catch (caught) {
+      _notice(caught.message);
+    } catch (caught) {
+      _notice('Could not save the customer price. $caught');
+    } finally {
+      _pricingBusy = false;
+    }
+  }
+
   Future<void> _setQuotationStatus(
     Map<String, dynamic> quote,
     String status,
@@ -5871,11 +5957,21 @@ class _AppHomeState extends ConsumerState<AppHome> {
     var contactId = '${contacts.first['id']}';
     var productId = '${products.first['id']}';
     var businessGstin = registrations.firstOrNull?['gstin']?.toString() ?? '';
+    var priceSource = kind == 'sale' ? 'Product default' : 'Supplier cost';
+    double selectedOrderPrice() {
+      if (kind == 'sale') {
+        final selected = resolveSalePrice(data, customerId: contactId,
+          productId: productId, at: DateTime.now());
+        priceSource = selected.source;
+        return selected.price;
+      }
+      priceSource = 'Supplier cost';
+      return _number(products.firstWhere((row) => row['id'] == productId)['cost']);
+    }
     var expectedDate = DateTime.now().add(const Duration(days: 7));
     final quantity = TextEditingController(text: '1');
     final price = TextEditingController(
-      text:
-          '${_number(kind == 'sale' ? products.first['price'] : products.first['cost'])}',
+      text: '${selectedOrderPrice()}',
     );
     final discount = TextEditingController(text: '0');
     final note = TextEditingController();
@@ -5924,8 +6020,10 @@ class _AppHomeState extends ConsumerState<AppHome> {
                               ),
                             )
                             .toList(),
-                        onChanged: (value) =>
-                            refresh(() => contactId = value ?? contactId),
+                        onChanged: (value) => refresh(() {
+                          contactId = value ?? contactId;
+                          price.text = '${selectedOrderPrice()}';
+                        }),
                       ),
                       if (registrations.isNotEmpty) ...[
                         const SizedBox(height: 10),
@@ -5965,13 +6063,9 @@ class _AppHomeState extends ConsumerState<AppHome> {
                             .toList(),
                         onChanged: (value) {
                           if (value == null) return;
-                          final selected = products.firstWhere(
-                            (item) => item['id'] == value,
-                          );
                           refresh(() {
                             productId = value;
-                            price.text =
-                                '${_number(kind == 'sale' ? selected['price'] : selected['cost'])}';
+                            price.text = '${selectedOrderPrice()}';
                           });
                         },
                       ),
@@ -6003,10 +6097,12 @@ class _AppHomeState extends ConsumerState<AppHome> {
                                     ? 'Unit selling price'
                                     : 'Unit cost',
                               ),
+                              onChanged: (_) => refresh(() => priceSource = 'Manual override'),
                             ),
                           ),
                         ],
                       ),
+                      Text('Price source: $priceSource'),
                       const SizedBox(height: 10),
                       TextField(
                         controller: discount,
@@ -6046,10 +6142,12 @@ class _AppHomeState extends ConsumerState<AppHome> {
                                   quantity: qty,
                                   unitPrice: rate,
                                   discount: cut,
+                                  priceSource: priceSource,
                                 ),
                               );
                               quantity.text = '1';
                               discount.text = '0';
+                              price.text = '${selectedOrderPrice()}';
                             });
                           },
                           icon: const Icon(Icons.add),
@@ -6071,7 +6169,7 @@ class _AppHomeState extends ConsumerState<AppHome> {
                               '${product['name']} · ${line.quantity} ${product['unit']}',
                             ),
                             subtitle: Text(
-                              '${_money(line.quantity * line.unitPrice - line.discount)} before tax',
+                              '${_money(line.quantity * line.unitPrice - line.discount)} before tax · ${line.priceSource ?? 'Price not tagged'}',
                             ),
                             trailing: IconButton(
                               tooltip: 'Remove line',
@@ -6591,9 +6689,28 @@ class _AppHomeState extends ConsumerState<AppHome> {
       return rate != null && rate.isFinite && rate > 0 ? rate : null;
     }
 
+    var priceSource = isSale ? 'Product default' : 'Supplier cost';
+    double selectedBasePrice() {
+      if (isSale) {
+        final selected = resolveSalePrice(data, customerId: contactId,
+          productId: productId, at: DateTime.now());
+        priceSource = selected.source;
+        return selected.price;
+      }
+      priceSource = 'Supplier cost';
+      return _number(products.cast<Map>().firstWhere((row) => row['id'] == productId)['cost']);
+    }
+    String selectedPriceText() {
+      final base = selectedBasePrice();
+      final rate = selectedRate();
+      return voucherCurrency == baseCode || rate == null
+          ? '$base'
+          : '${convertBaseToForeign(amount: base, exchangeRate: rate, currency: voucherCurrency)}';
+    }
+
     final qty = TextEditingController(text: '1');
     final unitPrice = TextEditingController(
-      text: '${isSale ? products.first['price'] : products.first['cost']}',
+      text: selectedPriceText(),
     );
     final discount = TextEditingController(text: '0');
     final paid = TextEditingController(text: '0');
@@ -6650,7 +6767,10 @@ class _AppHomeState extends ConsumerState<AppHome> {
                           ),
                         )
                         .toList(),
-                    onChanged: (v) => refresh(() => contactId = v!),
+                    onChanged: (v) => refresh(() {
+                      contactId = v!;
+                      unitPrice.text = selectedPriceText();
+                    }),
                   ),
                   const SizedBox(height: 12),
                   if (availableCurrencies.length > 1) ...[
@@ -6687,20 +6807,7 @@ class _AppHomeState extends ConsumerState<AppHome> {
                             }
                           }
                           exchangeRateText.text = rate?.toString() ?? '';
-                          final selectedProduct = products
-                              .cast<Map>()
-                              .firstWhere(
-                                (product) => product['id'] == productId,
-                              );
-                          final basePrice = _number(
-                            isSale
-                                ? selectedProduct['price']
-                                : selectedProduct['cost'],
-                          );
-                          if (rate != null && rate > 0) {
-                            unitPrice.text =
-                                '${convertBaseToForeign(amount: basePrice, exchangeRate: rate, currency: value)}';
-                          }
+                          unitPrice.text = selectedPriceText();
                         });
                       },
                     ),
@@ -6733,15 +6840,7 @@ class _AppHomeState extends ConsumerState<AppHome> {
                     onChanged: (v) {
                       refresh(() {
                         productId = v!;
-                        final p = products.firstWhere((e) => e['id'] == v);
-                        final basePrice = _number(
-                          isSale ? p['price'] : p['cost'],
-                        );
-                        final rate = selectedRate();
-                        unitPrice.text =
-                            voucherCurrency == baseCode || rate == null
-                            ? '$basePrice'
-                            : '${convertBaseToForeign(amount: basePrice, exchangeRate: rate, currency: voucherCurrency)}';
+                        unitPrice.text = selectedPriceText();
                       });
                     },
                   ),
@@ -6770,11 +6869,12 @@ class _AppHomeState extends ConsumerState<AppHome> {
                           decoration: InputDecoration(
                             labelText: 'Unit price ($voucherCurrency)',
                           ),
-                          onChanged: (_) => refresh(() {}),
+                          onChanged: (_) => refresh(() => priceSource = 'Manual override'),
                         ),
                       ),
                     ],
                   ),
+                  Text('Price source: $priceSource'),
                   const SizedBox(height: 12),
                   TextField(
                     controller: discount,
@@ -6851,11 +6951,13 @@ class _AppHomeState extends ConsumerState<AppHome> {
                             quantity: quantity,
                             unitPrice: price,
                             discount: lineDiscount,
+                            priceSource: priceSource,
                           ),
                         );
                         refresh(() {
                           qty.clear();
                           discount.text = '0';
+                          unitPrice.text = selectedPriceText();
                         });
                       },
                       icon: const Icon(Icons.add),
@@ -6875,7 +6977,7 @@ class _AppHomeState extends ConsumerState<AppHome> {
                         contentPadding: EdgeInsets.zero,
                         title: Text('${item['name']} × ${line.quantity}'),
                         subtitle: Text(
-                          '${_money(line.quantity * line.unitPrice - line.discount)} before tax',
+                          '${_money(line.quantity * line.unitPrice - line.discount)} before tax · ${line.priceSource ?? 'Price not tagged'}',
                         ),
                         trailing: IconButton(
                           tooltip: 'Remove product',
@@ -9325,7 +9427,9 @@ class _AppHomeState extends ConsumerState<AppHome> {
           ...(data['orders'] as List? ?? const []),
           ...(data['quotations'] as List? ?? const []),
           ...(data['proformas'] as List? ?? const []),
-        ].any((r) => r['contactId'] == contact['id']) ||
+          ...(data['customerPrices'] as List? ?? const []),
+          ...(data['customerPriceListAssignments'] as List? ?? const []),
+        ].any((r) => r['contactId'] == contact['id'] || r['customerId'] == contact['id']) ||
         (contact['balance'] as num? ?? 0) != 0;
     if (inUse) {
       _notice(

@@ -13,12 +13,14 @@ class TransactionLineInput {
     required this.quantity,
     required this.unitPrice,
     this.discount = 0,
+    this.priceSource,
   });
 
   final String productId;
   final double quantity;
   final double unitPrice;
   final double discount;
+  final String? priceSource;
 }
 
 class TransactionInput {
@@ -178,6 +180,7 @@ TransactionPreview calculateTransactionPreview({
         exchangeRate: voucherRate,
         baseCurrency: baseCode,
       ),
+      priceSource: enteredLine.priceSource,
     );
     if (!line.quantity.isFinite || line.quantity <= 0) {
       throw const FormatException('Every quantity must be greater than zero.');
@@ -1176,6 +1179,7 @@ TransactionResult createTransaction(
             exchangeRate: voucherRate,
             baseCurrency: baseCode,
           ),
+          priceSource: line.priceSource,
         ),
       )
       .toList(growable: false);
@@ -1334,6 +1338,7 @@ TransactionResult createTransaction(
       'quantity': line.quantity,
       'unit': product['unit'] ?? 'pcs',
       'unitPrice': line.unitPrice,
+      if (line.priceSource != null) 'priceSource': line.priceSource,
       if (voucherCode != baseCode) ...{
         'currency': voucherCode,
         'exchangeRate': voucherRate,

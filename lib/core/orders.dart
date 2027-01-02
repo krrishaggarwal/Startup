@@ -97,6 +97,7 @@ OrderResult createOrder(
       'fulfilledQuantity': 0.0,
       'fulfilledDiscount': 0.0,
       'unitPrice': line.unitPrice,
+      if (line.priceSource != null) 'priceSource': line.priceSource,
       'discount': line.discount,
       'gstTreatment': gstTreatment(product),
       'taxRate': effectiveGstRate(product),

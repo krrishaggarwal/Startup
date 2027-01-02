@@ -1,6 +1,16 @@
 /// Prevents deleting an item that would leave a saved document, return, or
 /// stock movement referring to a product that no longer exists.
 bool productHasHistory(Map<String, dynamic> data, String productId) {
+  if ((data['priceLists'] as List? ?? const []).whereType<Map>().any(
+    (row) => (row['prices'] as Map? ?? const {}).containsKey(productId),
+  )) {
+    return true;
+  }
+  if ((data['customerPrices'] as List? ?? const []).whereType<Map>().any(
+    (row) => row['productId'] == productId,
+  )) {
+    return true;
+  }
   for (final collection in [
     'sales',
     'purchases',

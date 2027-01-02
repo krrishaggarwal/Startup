@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/gst_registrations.dart';
+import '../core/pricing.dart';
 import '../core/quotations.dart';
 import '../core/transactions.dart';
 
@@ -277,6 +278,7 @@ class _QuotationEditorState extends State<QuotationEditor> {
           quantity: (line['quantity'] as num).toDouble(),
           unitPrice: (line['unitPrice'] as num).toDouble(),
           discount: (line['discount'] as num).toDouble(),
+          priceSource: line['priceSource']?.toString(),
         ),
   ];
   final quantity = TextEditingController(text: '1');
@@ -286,6 +288,7 @@ class _QuotationEditorState extends State<QuotationEditor> {
     text: '${widget.initial?['note'] ?? ''}',
   );
   String? error;
+  String priceSource = 'Product default';
 
   @override
   void initState() {
@@ -294,8 +297,14 @@ class _QuotationEditorState extends State<QuotationEditor> {
   }
 
   void _setProductPrice() {
-    final product = products.firstWhere((row) => row['id'] == productId);
-    price.text = '${product['price'] ?? 0}';
+    final selected = resolveSalePrice(
+      widget.data,
+      customerId: customerId,
+      productId: productId,
+      at: DateTime.now(),
+    );
+    price.text = '${selected.price}';
+    priceSource = selected.source;
   }
 
   @override
@@ -333,10 +342,12 @@ class _QuotationEditorState extends State<QuotationEditor> {
           quantity: qty,
           unitPrice: rate,
           discount: cut,
+          priceSource: priceSource,
         ),
       );
       quantity.text = '1';
       discount.text = '0';
+      _setProductPrice();
       error = null;
     });
   }
@@ -420,8 +431,10 @@ class _QuotationEditorState extends State<QuotationEditor> {
                       child: Text('${customer['name']}'),
                     ),
                 ],
-                onChanged: (value) =>
-                    setState(() => customerId = value ?? customerId),
+                onChanged: (value) => setState(() {
+                  customerId = value ?? customerId;
+                  _setProductPrice();
+                }),
               ),
               if (registrations.isNotEmpty)
                 DropdownButtonFormField<String>(
@@ -478,6 +491,8 @@ class _QuotationEditorState extends State<QuotationEditor> {
                       decoration: const InputDecoration(
                         labelText: 'Unit price',
                       ),
+                      onChanged: (_) =>
+                          setState(() => priceSource = 'Manual override'),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -494,6 +509,7 @@ class _QuotationEditorState extends State<QuotationEditor> {
                   ),
                 ],
               ),
+              Text('Price source: $priceSource'),
               TextButton.icon(
                 onPressed: _addLine,
                 icon: const Icon(Icons.add),
@@ -505,7 +521,7 @@ class _QuotationEditorState extends State<QuotationEditor> {
                     '${products.firstWhere((row) => row['id'] == lines[index].productId)['name']} × ${lines[index].quantity}',
                   ),
                   subtitle: Text(
-                    '₹${lines[index].unitPrice} per unit · ₹${lines[index].discount} discount',
+                    '₹${lines[index].unitPrice} per unit · ₹${lines[index].discount} discount · ${lines[index].priceSource ?? 'Price not tagged'}',
                   ),
                   trailing: IconButton(
                     tooltip: 'Remove line',
