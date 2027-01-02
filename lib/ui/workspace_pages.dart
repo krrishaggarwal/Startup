@@ -2621,6 +2621,7 @@ class SettingsPage extends StatelessWidget {
     required this.syncSharingActive,
     required this.automaticBackupError,
     required this.onEditBusiness,
+    required this.onBusinessLogo,
     required this.onExchangeRates,
     required this.onRevalueForeignBalances,
     required this.onPrinterSetup,
@@ -2663,6 +2664,7 @@ class SettingsPage extends StatelessWidget {
   final bool syncSharingActive;
   final String? automaticBackupError;
   final VoidCallback onEditBusiness,
+      onBusinessLogo,
       onExchangeRates,
       onRevalueForeignBalances,
       onPrinterSetup,
@@ -2732,6 +2734,8 @@ class SettingsPage extends StatelessWidget {
               ),
               const SizedBox(height: 15),
               _SettingLine('Business', data['business']['name'] ?? ''),
+              _SettingLine('Quotation logo',
+                  '${data['business']['logoPng'] ?? ''}'.isEmpty ? 'None' : 'Configured'),
               _SettingLine('Owner', data['business']['owner'] ?? '—'),
               _SettingLine('Phone', data['business']['phone'] ?? '—'),
               _SettingLine('GSTIN', data['business']['gstin'] ?? '—'),
@@ -2808,6 +2812,12 @@ class SettingsPage extends StatelessWidget {
           title: 'Edit business profile',
           subtitle: 'Update business name, address, GSTIN, and financial year.',
           onTap: onEditBusiness,
+        ),
+        _SettingAction(
+          icon: Icons.image_outlined,
+          title: 'Quotation logo',
+          subtitle: 'Choose or remove a PNG/JPEG logo for quotation PDFs.',
+          onTap: onBusinessLogo,
         ),
         if (canManageExchangeRates)
           _SettingAction(

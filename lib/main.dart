@@ -12,6 +12,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
 import 'package:printing/printing.dart';
 import 'package:qr/qr.dart' as qr;
+import 'package:image/image.dart' as img;
 
 import 'core/business_store.dart';
 import 'ui/workspace_actions.dart';
@@ -40,6 +41,7 @@ import 'core/whatsapp_messages.dart';
 import 'core/whatsapp_queue.dart';
 import 'core/ai_analytics.dart';
 import 'core/invoice_pdf.dart';
+import 'core/quotation_pdf.dart';
 import 'core/cheque_printing.dart';
 import 'core/einvoice.dart';
 import 'core/ewaybill.dart';
@@ -5633,9 +5635,12 @@ class _AppHomeState extends ConsumerState<AppHome> {
             .map((quote) => Map<String, dynamic>.from(quote))
             .toList(),
         canManage: _can('sales'),
+        canExport: _can('export'),
         onCreate: () => _editQuotation(),
         onEdit: (quote) => _editQuotation(quote),
         onStatus: _setQuotationStatus,
+        onExport: _exportQuotationPdf,
+        onPrint: _printQuotationPdf,
       ),
       _ => SettingsPage(
         data: workspaceSnapshot,
@@ -5644,6 +5649,7 @@ class _AppHomeState extends ConsumerState<AppHome> {
         syncSharingActive: _syncServer != null,
         automaticBackupError: workspace?.automaticBackupError,
         onEditBusiness: _editBusinessProfile,
+        onBusinessLogo: _chooseBusinessLogo,
         onExchangeRates: _manageExchangeRates,
         onRevalueForeignBalances: _revalueForeignBalances,
         onPrinterSetup: _configurePrinter,
@@ -7601,6 +7607,54 @@ class _AppHomeState extends ConsumerState<AppHome> {
       action: 'Business profile updated',
       detail: values['name']!,
     );
+  }
+
+  Future<void> _chooseBusinessLogo() async {
+    if (!_can('settings')) {
+      _notice('Your account cannot change business settings.');
+      return;
+    }
+    final remove = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Quotation logo'),
+        content: const Text('Choose a PNG or JPEG logo, or remove the current logo.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Remove logo')),
+          FilledButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Choose image')),
+        ],
+      ),
+    );
+    if (remove == null) return;
+    String? encoded;
+    if (!remove) {
+      final chosen = await openFile(acceptedTypeGroups: const [
+        XTypeGroup(label: 'Logo image', extensions: ['png', 'jpg', 'jpeg']),
+      ]);
+      if (chosen == null) return;
+      try {
+        final bytes = await chosen.readAsBytes();
+        if (bytes.length > 512000) throw const FormatException('Logo exceeds 500 KB.');
+        final decoded = img.decodeImage(bytes);
+        if (decoded == null || decoded.width * decoded.height > 4000000) {
+          throw const FormatException('Choose an image up to 4 megapixels.');
+        }
+        final resized = img.copyResize(decoded, width: decoded.width > 480 ? 480 : decoded.width);
+        final png = img.encodePng(resized);
+        if (png.length > 512000) throw const FormatException('Logo exceeds 500 KB after conversion.');
+        encoded = base64Encode(png);
+      } catch (error) {
+        _notice('Could not use this logo. $error');
+        return;
+      }
+    }
+    if (!_can('settings')) return;
+    final draft = _draft();
+    final business = Map<String, dynamic>.from(draft['business'] as Map);
+    if (encoded == null) { business.remove('logoPng'); } else { business['logoPng'] = encoded; }
+    draft['business'] = business;
+    await _commit(draft, action: 'Business logo updated', detail: encoded == null ? 'Removed' : 'Configured');
   }
 
   Future<void> _manageExchangeRates() async {
@@ -10741,6 +10795,59 @@ class _AppHomeState extends ConsumerState<AppHome> {
       _notice('PDF saved to ${location.path}');
     } catch (error) {
       _notice('Could not export the PDF. $error');
+    }
+  }
+
+  Map<String, dynamic>? _currentQuotation(Map quote) {
+    if (!_can('sales') || !_can('export')) {
+      _notice('Your account cannot export quotations.');
+      return null;
+    }
+    for (final item in data['quotations'] as List? ?? const []) {
+      if (item is Map && item['id'] == quote['id']) {
+        return Map<String, dynamic>.from(item);
+      }
+    }
+    _notice('Quotation is no longer available.');
+    return null;
+  }
+
+  Future<Uint8List> _quotationPdfBytes(Map<String, dynamic> quote) =>
+      const QuotationPdf().build(
+        business: Map<String, dynamic>.from(data['business'] as Map),
+        quotation: quote,
+      );
+
+  Future<void> _exportQuotationPdf(Map<String, dynamic> quote) async {
+    final current = _currentQuotation(quote);
+    if (current == null) return;
+    try {
+      final location = await getSaveLocation(
+        suggestedName: '${current['number'] ?? 'quotation'}.pdf',
+        acceptedTypeGroups: const [XTypeGroup(label: 'PDF document', extensions: ['pdf'])],
+      );
+      if (location == null || !_can('export')) return;
+      if (!await _allowPortableOutput(location.path)) return;
+      final latest = _currentQuotation(current);
+      if (latest == null) return;
+      await File(location.path).writeAsBytes(await _quotationPdfBytes(latest), flush: true);
+      _notice('Quotation PDF saved to ${location.path}');
+    } catch (error) {
+      _notice('Could not export the quotation PDF. $error');
+    }
+  }
+
+  Future<void> _printQuotationPdf(Map<String, dynamic> quote) async {
+    final current = _currentQuotation(quote);
+    if (current == null) return;
+    try {
+      await Printing.layoutPdf(
+        name: '${current['number'] ?? 'Quotation'}',
+        format: PdfPageFormat.a4,
+        onLayout: (_) => _quotationPdfBytes(current),
+      );
+    } catch (error) {
+      _notice('Could not open the quotation print dialog. $error');
     }
   }
 
