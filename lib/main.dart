@@ -26,6 +26,7 @@ import 'core/accounting_period.dart';
 import 'core/audit_changes.dart';
 import 'core/access.dart';
 import 'core/contact_history.dart';
+import 'core/crm.dart';
 import 'core/contact_balances.dart';
 import 'core/credit_limits.dart';
 import 'core/interest_calculations.dart';
@@ -180,6 +181,7 @@ class _AppHomeState extends ConsumerState<AppHome> {
   bool _quotationBusy = false;
   bool _proformaBusy = false;
   bool _pricingBusy = false;
+  bool _crmBusy = false;
   final LoginAttemptLimiter _loginAttempts = LoginAttemptLimiter();
 
   String _loginWaitMessage(Duration wait) {
@@ -5598,7 +5600,9 @@ class _AppHomeState extends ConsumerState<AppHome> {
       ),
       4 => PeoplePage(
         contacts: contacts.all(),
+        nextActions: crmNextActions(data, now: DateTime.now()),
         onAdd: () => _addContact(),
+        onAddProspect: _addProspect,
         onOpen: _showContactProfile,
         onDelete: _deleteContact,
         canEdit: _can('editContacts'),
@@ -7606,8 +7610,81 @@ class _AppHomeState extends ConsumerState<AppHome> {
     await _commit(draft, action: 'Product added', detail: values['name'] ?? '');
   }
 
+  Future<void> _saveCrmChange(
+    Map<String, dynamic> Function() build,
+    String successMessage,
+  ) async {
+    if (!ready || workspace == null || !_can('editContacts') || _crmBusy) return;
+    _crmBusy = true;
+    try {
+      await _persistTransactionSnapshot(build());
+      _notice(successMessage);
+    } on FormatException catch (error) {
+      _notice(error.message);
+    } catch (error) {
+      _notice('Could not save the contact change. Existing records were kept. $error');
+    } finally {
+      _crmBusy = false;
+    }
+  }
+
+  Future<void> _addProspect() async {
+    if (!_can('editContacts') || _crmBusy) return;
+    final values = await _fieldsDialog('Add prospect', [
+      ('name', 'Name'),
+      ('phone', 'Phone number'),
+    ]);
+    if (values == null) return;
+    await _saveCrmChange(() => saveCrmContact(data,
+          id: _id(), name: values['name'] ?? '', phone: values['phone'] ?? '',
+          actor: '${currentUser['username'] ?? 'Owner'}', at: DateTime.now()),
+        'Prospect saved.');
+  }
+
+  Future<void> _updateLeadProfile(Map contact) async {
+    if (!_can('editContacts') || _crmBusy || contact['type'] != 'Prospect') return;
+    final values = await _fieldsDialog('Update lead', [
+      ('status', 'Lead status'),
+      ('followUpDate', 'Follow-up date (YYYY-MM-DD; optional)'),
+      ('lostReason', 'Lost reason (required when lost)'),
+    ], initial: {
+      'status': '${contact['leadStatus'] ?? 'New'}',
+      'followUpDate': '${contact['followUpDate'] ?? ''}',
+      'lostReason': '${contact['lostReason'] ?? ''}',
+    }, selectOptions: const {
+      'status': ['New', 'Qualified', 'Lost', 'Converted'],
+    });
+    if (values == null) return;
+    await _saveCrmChange(() => updateLead(data,
+          contactId: '${contact['id']}', status: values['status'] ?? '',
+          followUpDate: values['followUpDate'] ?? '',
+          lostReason: values['lostReason'] ?? '',
+          actor: '${currentUser['username'] ?? 'Owner'}', at: DateTime.now()),
+        'Lead updated.');
+  }
+
+  Future<void> _addContactInteraction(Map contact) async {
+    if (!_can('editContacts') || _crmBusy) return;
+    final values = await _fieldsDialog('Record interaction', [
+      ('kind', 'Interaction type'),
+      ('note', 'Note'),
+      ('followUpDate', 'Next follow-up (YYYY-MM-DD; optional)'),
+    ], initial: {
+      'kind': 'Note',
+      'followUpDate': '${contact['followUpDate'] ?? ''}',
+    }, selectOptions: const {
+      'kind': ['Note', 'Call', 'Meeting', 'Message'],
+    });
+    if (values == null) return;
+    await _saveCrmChange(() => addCrmInteraction(data,
+          contactId: '${contact['id']}', kind: values['kind'] ?? '',
+          note: values['note'] ?? '', followUpDate: values['followUpDate'] ?? '',
+          actor: '${currentUser['username'] ?? 'Owner'}', at: DateTime.now()),
+        'Interaction saved.');
+  }
+
   Future<void> _addContact() async {
-    if (!_can('contacts')) {
+    if (!_can('editContacts')) {
       _notice('Your account cannot add customers or suppliers.');
       return;
     }
@@ -7645,6 +7722,10 @@ class _AppHomeState extends ConsumerState<AppHome> {
       },
     );
     if (values == null) return;
+    if (contactPhoneConflict(data, values['phone'] ?? '')) {
+      _notice('A contact with this phone already exists. Open that person instead.');
+      return;
+    }
     final creditLimit = _number(values['creditLimit']);
     final interestRate = double.tryParse(values['interestRate'] ?? '') ?? -1;
     final interestGraceDays =
@@ -9250,6 +9331,10 @@ class _AppHomeState extends ConsumerState<AppHome> {
       },
     );
     if (values == null) return;
+    if (contactPhoneConflict(data, values['phone'] ?? '', exceptId: '${contact['id']}')) {
+      _notice('A contact with this phone already exists. Open that person instead.');
+      return;
+    }
     final creditLimit = _number(values['creditLimit']);
     final interestRate = double.tryParse(values['interestRate'] ?? '') ?? -1;
     final interestGraceDays =
@@ -9338,13 +9423,14 @@ class _AppHomeState extends ConsumerState<AppHome> {
     final lastActivity = history.isEmpty
         ? 'No recorded activity'
         : _date(history.first['date']);
-    final shouldEdit = await showDialog<bool>(
+    final interactions = (contact['crmInteractions'] as List? ?? const []).whereType<Map>().toList();
+    final profileAction = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('${contact['name']} · ${contact['type']}'),
         content: SizedBox(
           width: 600,
-          height: 430,
+          height: 500,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -9353,19 +9439,39 @@ class _AppHomeState extends ConsumerState<AppHome> {
                 '${contact['phone'] ?? 'No phone'} · GSTIN ${contact['gstin'] ?? '—'}',
               ),
               const SizedBox(height: 4),
-              Text(
-                '$balanceLabel ${_money(contactBalance.abs())} · Last activity $lastActivity',
-              ),
-              const SizedBox(height: 4),
-              Text(creditSummary),
-              const SizedBox(height: 4),
-              Text(interestSummary),
+              if (_can('reports')) ...[
+                Text(
+                  '$balanceLabel ${_money(contactBalance.abs())} · Last activity $lastActivity',
+                ),
+                const SizedBox(height: 4),
+                Text(creditSummary),
+                const SizedBox(height: 4),
+                Text(interestSummary),
+              ],
+              if (contact['type'] == 'Prospect') ...[
+                const SizedBox(height: 4),
+                Text('Lead: ${contact['leadStatus'] ?? 'New'}${'${contact['lostReason'] ?? ''}'.isEmpty ? '' : ' · Lost reason: ${contact['lostReason']}'}'),
+              ],
+              if ('${contact['followUpDate'] ?? ''}'.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text('Next follow-up: ${contact['followUpDate']}'),
+              ],
               const SizedBox(height: 14),
               Flexible(
-                child: history.isEmpty
-                    ? const Text('No transactions saved for this person yet.')
-                    : SingleChildScrollView(
-                        child: _TableCard(
+                child: SingleChildScrollView(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    const Text('Notes and interactions', style: TextStyle(fontWeight: FontWeight.bold)),
+                    if (interactions.isEmpty) const Text('No interactions recorded yet.'),
+                    for (final entry in interactions)
+                      ListTile(dense: true,
+                        title: Text('${entry['kind']} · ${entry['note']}'),
+                        subtitle: Text('${entry['at']} · ${entry['user']}')),
+                    const SizedBox(height: 12),
+                    if (_can('reports')) ...[
+                      const Text('Transaction history', style: TextStyle(fontWeight: FontWeight.bold)),
+                      if (history.isEmpty)
+                        const Text('No transactions saved for this person yet.')
+                      else _TableCard(
                           headers: const [
                             'Type',
                             'Reference',
@@ -9383,34 +9489,44 @@ class _AppHomeState extends ConsumerState<AppHome> {
                               )
                               .toList(),
                         ),
-                      ),
+                    ],
+                  ]),
+                ),
               ),
             ],
           ),
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
+            onPressed: () => Navigator.pop(ctx),
             child: const Text('Close'),
           ),
-          if (contact['type'] == 'Customer' && _number(contact['balance']) > 0)
+          if (_can('reports') && contact['type'] == 'Customer' && _number(contact['balance']) > 0)
             TextButton.icon(
               onPressed: () async {
                 await _sendDueReminder(contact);
-                if (ctx.mounted) Navigator.pop(ctx, false);
+                if (ctx.mounted) Navigator.pop(ctx);
               },
               icon: const Icon(Icons.chat_outlined),
               label: const Text('Send due reminder'),
             ),
           if (_can('editContacts'))
+            TextButton(onPressed: () => Navigator.pop(ctx, 'interaction'),
+                child: const Text('Add note / interaction')),
+          if (_can('editContacts') && contact['type'] == 'Prospect')
+            TextButton(onPressed: () => Navigator.pop(ctx, 'lead'),
+                child: const Text('Update lead')),
+          if (_can('editContacts'))
             FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
+              onPressed: () => Navigator.pop(ctx, 'edit'),
               child: const Text('Edit details'),
             ),
         ],
       ),
     );
-    if (shouldEdit == true) await _editContact(contact);
+    if (profileAction == 'edit') await _editContact(contact);
+    if (profileAction == 'lead') await _updateLeadProfile(contact);
+    if (profileAction == 'interaction') await _addContactInteraction(contact);
   }
 
   Future<void> _deleteContact(Map contact) async {
@@ -9430,10 +9546,12 @@ class _AppHomeState extends ConsumerState<AppHome> {
           ...(data['customerPrices'] as List? ?? const []),
           ...(data['customerPriceListAssignments'] as List? ?? const []),
         ].any((r) => r['contactId'] == contact['id'] || r['customerId'] == contact['id']) ||
-        (contact['balance'] as num? ?? 0) != 0;
+        (contact['balance'] as num? ?? 0) != 0 ||
+        (contact['crmInteractions'] as List? ?? const []).isNotEmpty ||
+        contact['leadStatus'] == 'Converted';
     if (inUse) {
       _notice(
-        'This person has a balance or transaction history, so they cannot be deleted.',
+        'This person has a balance, transaction, or CRM history, so they cannot be deleted.',
       );
       return;
     }
