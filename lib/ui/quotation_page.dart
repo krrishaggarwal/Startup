@@ -16,6 +16,7 @@ class QuotationPage extends StatefulWidget {
     this.onExport,
     this.onPrint,
     this.onShareWhatsApp,
+    this.onConvert,
   });
 
   final List<Map<String, dynamic>> quotations;
@@ -27,6 +28,7 @@ class QuotationPage extends StatefulWidget {
   final ValueChanged<Map<String, dynamic>>? onExport;
   final ValueChanged<Map<String, dynamic>>? onPrint;
   final ValueChanged<Map<String, dynamic>>? onShareWhatsApp;
+  final ValueChanged<Map<String, dynamic>>? onConvert;
 
   @override
   State<QuotationPage> createState() => _QuotationPageState();
@@ -127,6 +129,12 @@ class _QuotationPageState extends State<QuotationPage> {
             'Sent' => ['Accepted', 'Lost'],
             _ => <String>[],
           };
+    if (widget.canManage &&
+        status == 'Accepted' &&
+        '${quote['convertedOrderId'] ?? ''}'.isEmpty &&
+        widget.onConvert != null) {
+      actions.add('Convert to sales order');
+    }
     if (actions.isEmpty && !widget.canExport) return null;
     return PopupMenuButton<String>(
       tooltip: 'Quotation actions',
@@ -137,6 +145,8 @@ class _QuotationPageState extends State<QuotationPage> {
           widget.onPrint?.call(quote);
         } else if (action == 'Share via WhatsApp') {
           widget.onShareWhatsApp?.call(quote);
+        } else if (action == 'Convert to sales order') {
+          widget.onConvert?.call(quote);
         } else if (action == 'Edit') {
           widget.onEdit(quote);
         } else {
@@ -184,6 +194,8 @@ class _QuotationPageState extends State<QuotationPage> {
               children: [
                 Text('Customer: ${quote['contact']}'),
                 Text('Valid until: ${quote['validUntil']}'),
+                if ('${quote['convertedOrderId'] ?? ''}'.isNotEmpty)
+                  Text('Converted to sales order ${quote['convertedOrderNumber'] ?? quote['convertedOrderId']}'),
                 Text(
                   'Status: ${quotationEffectiveStatus(quote, asOf: DateTime.now())}',
                 ),

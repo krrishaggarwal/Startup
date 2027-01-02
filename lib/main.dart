@@ -43,6 +43,7 @@ import 'core/ai_analytics.dart';
 import 'core/invoice_pdf.dart';
 import 'core/quotation_pdf.dart';
 import 'core/quotation_share.dart';
+import 'core/quotation_conversion.dart';
 import 'core/cheque_printing.dart';
 import 'core/einvoice.dart';
 import 'core/ewaybill.dart';
@@ -5643,6 +5644,7 @@ class _AppHomeState extends ConsumerState<AppHome> {
         onExport: _exportQuotationPdf,
         onPrint: _printQuotationPdf,
         onShareWhatsApp: _shareQuotationWhatsApp,
+        onConvert: _convertQuotationToOrder,
       ),
       _ => SettingsPage(
         data: workspaceSnapshot,
@@ -5764,6 +5766,30 @@ class _AppHomeState extends ConsumerState<AppHome> {
       _notice(caught.message);
     } catch (caught) {
       _notice('Could not update the quotation. Existing records were kept. $caught');
+    } finally {
+      _quotationBusy = false;
+    }
+  }
+
+  Future<void> _convertQuotationToOrder(Map<String, dynamic> quote) async {
+    if (!ready || workspace == null || !_can('sales') || _quotationBusy) return;
+    _quotationBusy = true;
+    try {
+      final result = convertAcceptedQuotation(
+        data,
+        quotationId: '${quote['id']}',
+        orderId: _id(),
+        at: DateTime.now(),
+        actor: '${currentUser['username'] ?? 'Owner'}',
+      );
+      if (!identical(result.data, data)) {
+        await _persistTransactionSnapshot(result.data);
+      }
+      _notice('Quotation linked to sales order ${result.number}.');
+    } on FormatException catch (caught) {
+      _notice(caught.message);
+    } catch (caught) {
+      _notice('Could not convert the quotation. Existing records were kept. $caught');
     } finally {
       _quotationBusy = false;
     }
@@ -6443,6 +6469,8 @@ class _AppHomeState extends ConsumerState<AppHome> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text('${order['contact']} · ${order['status']}'),
+              if ('${order['sourceQuotationNumber'] ?? ''}'.isNotEmpty)
+                Text('From quotation ${order['sourceQuotationNumber']}'),
               Text('Order total ${_money(_number(order['amount']))}'),
               if (order['expectedDate'] != null)
                 Text('Expected ${_date(order['expectedDate'])}'),
