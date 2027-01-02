@@ -45,7 +45,7 @@ QuotationResult createQuotation(
   )) {
     throw const FormatException('That quotation ID already exists.');
   }
-  final record = _record(source, input);
+  final record = buildQuotationSnapshot(source, input);
   final data = _copy(source);
   final quotes = data.putIfAbsent('quotations', () => <dynamic>[]) as List;
   final number = _nextNumber(quotes);
@@ -83,7 +83,7 @@ Map<String, dynamic> reviseQuotation(
       'Only a current draft quotation can be edited.',
     );
   }
-  final updated = _record(source, input);
+  final updated = buildQuotationSnapshot(source, input);
   final data = _copy(source);
   final quotes = data['quotations'] as List;
   final index = quotes.indexWhere((quote) => quote is Map && quote['id'] == id);
@@ -148,7 +148,7 @@ String quotationEffectiveStatus(Map quote, {required DateTime asOf}) {
   return _day(asOf).isAfter(_day(valid)) ? 'Expired' : status;
 }
 
-Map<String, dynamic> _record(
+Map<String, dynamic> buildQuotationSnapshot(
   Map<String, dynamic> source,
   QuotationInput input,
 ) {
@@ -205,6 +205,7 @@ Map<String, dynamic> _record(
   return {
     'contactId': input.customerId,
     'contact': '${contact['name'] ?? ''}',
+    'contactAddress': '${contact['address'] ?? ''}',
     'contactGstin': '${contact['gstin'] ?? ''}',
     'contactGstState': '${contact['gstState'] ?? ''}',
     'business': '${business['name'] ?? ''}',

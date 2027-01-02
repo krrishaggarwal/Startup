@@ -195,7 +195,9 @@ class _QuotationPageState extends State<QuotationPage> {
                 Text('Customer: ${quote['contact']}'),
                 Text('Valid until: ${quote['validUntil']}'),
                 if ('${quote['convertedOrderId'] ?? ''}'.isNotEmpty)
-                  Text('Converted to sales order ${quote['convertedOrderNumber'] ?? quote['convertedOrderId']}'),
+                  Text(
+                    'Converted to sales order ${quote['convertedOrderNumber'] ?? quote['convertedOrderId']}',
+                  ),
                 Text(
                   'Status: ${quotationEffectiveStatus(quote, asOf: DateTime.now())}',
                 ),
@@ -236,11 +238,13 @@ class QuotationEditor extends StatefulWidget {
     required this.data,
     required this.actor,
     this.initial,
+    this.documentLabel = 'quotation',
   });
 
   final Map<String, dynamic> data;
   final String actor;
   final Map<String, dynamic>? initial;
+  final String documentLabel;
 
   @override
   State<QuotationEditor> createState() => _QuotationEditorState();
@@ -395,7 +399,9 @@ class _QuotationEditorState extends State<QuotationEditor> {
     }
     return AlertDialog(
       title: Text(
-        widget.initial == null ? 'New quotation' : 'Edit draft quotation',
+        widget.initial == null
+            ? 'New ${widget.documentLabel}'
+            : 'Edit draft ${widget.documentLabel}',
       ),
       content: SizedBox(
         width: 560,

@@ -12,6 +12,7 @@ class QuotationPdf {
   Future<Uint8List> build({
     required Map<String, dynamic> business,
     required Map<String, dynamic> quotation,
+    bool proforma = false,
   }) async {
     final items = (quotation['items'] as List? ?? const [])
         .whereType<Map>()
@@ -72,7 +73,7 @@ class QuotationPdf {
         footer: (context) => pw.Align(
           alignment: pw.Alignment.centerRight,
           child: pw.Text(
-            'Quotation · Page ${context.pageNumber} of ${context.pagesCount}',
+            '${proforma ? 'Proforma' : 'Quotation'} · Page ${context.pageNumber} of ${context.pagesCount}',
             style: const pw.TextStyle(fontSize: 8),
           ),
         ),
@@ -113,7 +114,7 @@ class QuotationPdf {
                 ),
               ),
               pw.Text(
-                'QUOTATION',
+                proforma ? 'PROFORMA INVOICE' : 'QUOTATION',
                 style: pw.TextStyle(
                   fontSize: 18,
                   fontWeight: pw.FontWeight.bold,
@@ -124,7 +125,9 @@ class QuotationPdf {
           ),
           pw.SizedBox(height: 15),
           pw.Divider(color: accent),
-          pw.Text('Quotation no.: ${field(quotation['number'])}'),
+          pw.Text(
+            '${proforma ? 'Proforma' : 'Quotation'} no.: ${field(quotation['number'])}',
+          ),
           pw.Text('Date: ${field(quotation['date']).split('T').first}'),
           pw.Text('Valid until: ${field(quotation['validUntil'])}'),
           pw.SizedBox(height: 12),
@@ -132,8 +135,14 @@ class QuotationPdf {
             'Prepared for: ${field(quotation['contact'])}',
             style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
           ),
+          if (field(quotation['contactAddress']).isNotEmpty)
+            pw.Text(field(quotation['contactAddress'])),
           if (field(quotation['contactGstin']).isNotEmpty)
             pw.Text('Customer GSTIN: ${field(quotation['contactGstin'])}'),
+          if (field(quotation['contactGstState']).isNotEmpty)
+            pw.Text(
+              'Customer GST state: ${field(quotation['contactGstState'])}',
+            ),
           pw.SizedBox(height: 15),
           pw.TableHelper.fromTextArray(
             headers: const [
@@ -189,7 +198,11 @@ class QuotationPdf {
                   total('IGST', quotation['igst']),
                   total('Total tax', quotation['tax']),
                   pw.Divider(),
-                  total('Quotation total', quotation['amount'], emphasis: true),
+                  total(
+                    proforma ? 'Proforma total' : 'Quotation total',
+                    quotation['amount'],
+                    emphasis: true,
+                  ),
                 ],
               ),
             ),
@@ -204,7 +217,7 @@ class QuotationPdf {
           ],
           pw.SizedBox(height: 15),
           pw.Text(
-            'Offer valid through ${field(quotation['validUntil'])}. This quotation is not a tax invoice or a payment request.',
+            'Offer valid through ${field(quotation['validUntil'])}. This ${proforma ? 'proforma' : 'quotation'} is not a tax invoice or a payment request.',
             style: const pw.TextStyle(fontSize: 9),
           ),
         ],
