@@ -1144,7 +1144,9 @@ class PeoplePage extends StatefulWidget {
   const PeoplePage({
     super.key,
     required this.contacts,
+    required this.nextActions,
     required this.onAdd,
+    required this.onAddProspect,
     required this.onOpen,
     required this.onDelete,
     required this.canEdit,
@@ -1152,7 +1154,9 @@ class PeoplePage extends StatefulWidget {
     required this.canDelete,
   });
   final List<Map<String, dynamic>> contacts;
+  final List<Map<String, dynamic>> nextActions;
   final VoidCallback onAdd;
+  final VoidCallback onAddProspect;
   final ValueChanged<Map> onDelete;
   final ValueChanged<Map> onOpen;
   final bool canEdit, showBalances, canDelete;
@@ -1162,24 +1166,28 @@ class PeoplePage extends StatefulWidget {
 
 class _PeoplePageState extends State<PeoplePage> {
   String query = '';
+  String typeFilter = 'All';
   @override
   Widget build(BuildContext context) {
     final all = widget.contacts;
     final people = all
         .where(
-          (p) => '${p['name']} ${p['phone']} ${p['gstin']} ${p['type']}'
+          (p) => (typeFilter == 'All' || p['type'] == typeFilter) &&
+              '${p['name'] ?? ''} ${p['phone'] ?? ''} ${p['gstin'] ?? ''} ${p['type'] ?? ''} ${p['leadStatus'] ?? ''} ${p['lostReason'] ?? ''}'
               .toLowerCase()
               .contains(query.toLowerCase()),
         )
         .toList();
     return _PageFrame(
-      title: 'Customers & suppliers',
-      subtitle: 'Search, update contact details, and see balances.',
-      action: FilledButton.icon(
-        onPressed: widget.onAdd,
-        icon: const Icon(Icons.add),
-        label: const Text('Add person'),
-      ),
+      title: 'People & leads',
+      subtitle: 'Manage contacts, leads, follow-ups, and history.',
+      action: widget.canEdit ? Wrap(spacing: 8, children: [
+        OutlinedButton.icon(onPressed: widget.onAddProspect,
+            icon: const Icon(Icons.person_add_alt_1_outlined),
+            label: const Text('Add prospect')),
+        FilledButton.icon(onPressed: widget.onAdd,
+            icon: const Icon(Icons.add), label: const Text('Add person')),
+      ]) : const SizedBox.shrink(),
       child: Column(
         children: [
           TextField(
@@ -1189,17 +1197,43 @@ class _PeoplePageState extends State<PeoplePage> {
               labelText: 'Search name, phone, GSTIN, or type',
             ),
           ),
+          const SizedBox(height: 10),
+          DropdownButton<String>(
+            value: typeFilter,
+            items: const ['All', 'Prospect', 'Customer', 'Supplier']
+                .map((type) => DropdownMenuItem(value: type, child: Text(type)))
+                .toList(),
+            onChanged: (value) => setState(() => typeFilter = value ?? 'All'),
+          ),
+          if (widget.nextActions.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            _Panel(title: 'Suggested next actions', child: Column(
+              children: widget.nextActions.take(6).map((action) => TextButton(
+                onPressed: () {
+                  final matching = all.where((p) => '${p['id']}' == '${action['contactId']}').toList();
+                  if (matching.isNotEmpty) widget.onOpen(Map.from(matching.first));
+                },
+                child: Align(alignment: Alignment.centerLeft, child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('${action['name']} · ${action['reason']}'),
+                    Text('${action['date']}'.isEmpty ? 'Based on local contact and sales history' : '${action['date']}'),
+                  ],
+                )),
+              )).toList(),
+            )),
+          ],
           const SizedBox(height: 14),
           people.isEmpty
               ? _Empty(
                   message: all.isEmpty
-                      ? 'Add your first customer or supplier.'
+                      ? 'Add your first customer, supplier, or prospect.'
                       : 'No people match that search.',
                 )
               : _TableCard(
                   headers: [
                     'Name',
                     'Type',
+                    'Lead / follow-up',
                     'Phone',
                     'GSTIN',
                     if (widget.showBalances) 'Balance',
@@ -1209,8 +1243,11 @@ class _PeoplePageState extends State<PeoplePage> {
                         (p) => [
                           p['name'],
                           p['type'],
-                          p['phone'].toString().isEmpty ? '—' : p['phone'],
-                          p['gstin'].toString().isEmpty ? '—' : p['gstin'],
+                          p['type'] == 'Prospect'
+                              ? '${p['leadStatus'] ?? 'New'} · ${'${p['followUpDate'] ?? ''}'.isEmpty ? 'No follow-up' : p['followUpDate']}'
+                              : '${p['followUpDate'] ?? ''}'.isEmpty ? '—' : '${p['followUpDate']}',
+                          '${p['phone'] ?? ''}'.isEmpty ? '—' : '${p['phone']}',
+                          '${p['gstin'] ?? ''}'.isEmpty ? '—' : '${p['gstin']}',
                           if (widget.showBalances)
                             _money((p['balance'] as num).toDouble()),
                         ],
